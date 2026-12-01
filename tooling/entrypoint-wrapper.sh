@@ -165,6 +165,10 @@ if [ -f "/project/tooling/extensions/resume-handoff.ts" ]; then
   cp "/project/tooling/extensions/resume-handoff.ts" "$PI_DST/extensions/resume-handoff.ts"
   echo "Bootstrapped resume-handoff extension"
 fi
+if [ -f "/project/tooling/router/skill-router.ts" ]; then
+  cp "/project/tooling/router/skill-router.ts" "$PI_DST/extensions/skill-router.ts"
+  echo "Bootstrapped skill-router extension"
+fi
 
 # Deploy pi config files (settings.json, package.json)
 if [ -d "$PI_CONFIG_SRC" ]; then
