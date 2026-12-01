@@ -53,7 +53,6 @@ if [ -d "$MARKETPLACE_SKILLS" ]; then
 fi
 
 SCRIPT_SYMLINKS=(
-  "search-kb-memory.py:../obs/search_wrapper.py"
   "load-kb-to-memory.py:../skills/distill-and-index/load-kb-to-memory.py"
 )
 for entry in "${SCRIPT_SYMLINKS[@]}"; do
