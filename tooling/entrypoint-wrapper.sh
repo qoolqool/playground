@@ -242,8 +242,8 @@ echo "╚═══════════════════════�
 alias vi=nvim
 
 # --- Propagate kb-cli source edits to the installed copy ---
-# The installed `kb` is a build-time copy; re-copy from source so obs
-# instrumentation and other edits take effect without a full image rebuild.
+# The installed `kb` is a build-time copy; re-copy from source so edits take
+# effect without a full image rebuild.
 if [ -f /project/tooling/skills/install-kb-cli/kb-cli.py ]; then
   cp /project/tooling/skills/install-kb-cli/kb-cli.py /home/tool/.local/bin/kb
   chmod +x /home/tool/.local/bin/kb
@@ -255,12 +255,6 @@ if ! pgrep -f 'ollama serve' >/dev/null 2>&1; then
   nohup ollama serve >/dev/null 2>&1 &
   echo "Started ollama serve (background)"
 fi
-
-# --- Auto-start obs dashboard server (background, port 8080) ---
-# The obs web server now runs in its own socket-free container (see
-# docker-compose.yml `obs` service). The tooling container no longer starts it.
-# The obs-sampler sidecar (which holds the Docker socket) runs separately.
-mkdir -p /project/.agent/obs
 
 # Execute the main command. If no command is given, default to running ollama
 if [ $# -gt 0 ]; then
