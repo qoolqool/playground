@@ -1,0 +1,6 @@
+tier: read-only
+intents:
+  - "advise on this architecture decision"
+  - "review the tradeoffs in my system design"
+  - "is this security model sound"
+  - "give me a deep technical opinion on this design"

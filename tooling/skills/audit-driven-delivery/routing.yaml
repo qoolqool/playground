@@ -1,0 +1,6 @@
+tier: write
+intents:
+  - "build a new microservice end to end"
+  - "set up a delivery pipeline with review gates"
+  - "plan design, implementation and hardening phases for a service"
+  - "audit an existing Docker Compose stack and harden it"

@@ -1,0 +1,7 @@
+tier: write
+intents:
+  - "make a PowerPoint presentation"
+  - "turn this document into slides"
+  - "build a slide deck from these notes"
+  - "export the deck as pptx"
+  - "design the slides for a talk"
