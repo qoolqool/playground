@@ -50,7 +50,13 @@ Verified after the change: running `search-kb-memory.py` and the command the
 
 The `resume-handoff` extension is untouched. It still runs its KB-gotcha search
 and still injects hints; it simply no longer produces an obs event as a side
-effect.
+effect. Verification was command-level (its exact search command exits 0); the
+extension host itself was not run, so a live agent turn in Phase 3 will be the
+first end-to-end exercise of that path.
+
+SDLC status notes for the removed obs workstream live in the working tree only;
+`docs/` is gitignored by design. Un-ignoring `docs/sdlc/` is a one-line follow-up
+if a clone ever needs them.
 
 ### What observability exists now
 
