@@ -32,3 +32,27 @@ python3 tooling/router/eval/eval_fts5.py --intents --deleak   # sensitivity chec
 `prompts.jsonl` is frozen; the script prints its SHA-256 on every run. See
 `eval/results-*.txt` for the recorded results and `MIGRATION.md` for the gate
 decision.
+
+## Hook
+
+`skill-router.ts` is copied to `.pi/extensions/` by the entrypoint and listed in
+`tooling/config/pi/settings.json`. It calls `route.py` once per user turn and
+logs a JSONL line to `/workspace/dev/router.log`:
+
+```json
+{"ts":"...","mode":"shadow","query":"...","shortlist":["..."],"k":8,"invoked":null,"hit":false}
+```
+
+`invoked` is the skill the agent loaded, detected from a `read` of its
+`SKILL.md` (or from a `/skill:name` input). `hit` says whether that skill was in
+the shortlist.
+
+Modes are set in `config.json` (`off`, `shadow`, `active`) and default to
+`shadow`, which computes and logs but does not change the system prompt. Active
+mode passes every skill when the shortlist is empty or `k >= catalog size`, and
+never passes zero skills.
+
+```bash
+# quick check of the retriever without pi
+echo "turn this into slides" | python3 tooling/router/route.py --k 8
+```

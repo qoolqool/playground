@@ -85,3 +85,35 @@ The B1 gate passed, so the embedding router was not built.
 The 50-case labeled set was written by the same operator that wrote the routing
 intents; absolute Part B numbers are optimistic. Real validation is router.log
 over usage, not this set.
+
+### Router index
+
+Router index is built in memory from `routing.yaml` at startup; no committed
+artifact — the index is trivially cheap and would go stale on intent edits.
+`tooling/indexes/` remains available if a future larger catalog needs one.
+
+### Hook modes
+
+`tooling/router/config.json` selects the mode and `k`:
+
+| Mode | Behaviour |
+|---|---|
+| `off` | no filter, no log |
+| `shadow` | compute the shortlist, log it, leave the system prompt untouched (default) |
+| `active` | compute, log, and keep only the top-k skills |
+
+Default `k` is 8. `SKILL_ROUTER_MODE`, `SKILL_ROUTER_K`, and `SKILL_ROUTER_LOG`
+override the file. Active mode never passes zero skills: an empty shortlist or
+`k >= catalog size` passes every skill.
+
+Per-turn log line at `/workspace/dev/router.log`:
+
+```json
+{"ts":"...","mode":"shadow","query":"...","shortlist":["..."],"k":8,"invoked":null,"hit":false}
+```
+
+Shadow is the default because a changing skills section can invalidate the
+provider prompt cache. The cache-cost measurement is a Phase 3 gate: run a fixed
+scripted session with the full skill list and with the shortlist, compare prompt
+tokens and cache-read tokens from the usage records, and only then enable
+`active`.
