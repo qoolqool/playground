@@ -1,0 +1,14 @@
+de-leak: dropped 7 intents that paraphrased a labeled prompt
+arm: B1-deleaked (near-duplicate intents removed)
+prompts: prompts.jsonl sha256=0dbf50cc4c86ee6ddaf87aa2c0647db3da5fe817f6473ca7adec1bfb623811dc
+catalog: 31 skills
+cases: 50 (40 single, 10 multi)
+manifests: 31/31 present; excluded=none; missing=none
+recall@5 (any expected): 50/50 = 1.000
+recall@5 (all expected): 47/50 = 0.940
+top-1:                   50/50 = 1.000
+MRR:                    1.000
+  single: any 40/40 = 1.000, all 40/40 = 1.000
+  multi: any 10/10 = 1.000, all 7/10 = 0.700
+
+misses: 0  safely empty=0  safely wrong=0  confidently wrong=0

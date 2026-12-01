@@ -63,3 +63,25 @@ if a clone ever needs them.
 Only the router log planned for Phase 2 (`router.log`): query, retrieved
 shortlist, and whether the finally invoked skill was in it. The dashboard,
 SSE feed, memory sampler, and used-feedback loop are gone with no replacement.
+
+## Skill router (Phase 2)
+
+The skill router uses FTS5 over each skill's name, description, and three to
+five hand-written routing intents. It has no embedding index and no dependency
+on the embed-server; a shortlist can be built in memory from the manifests.
+
+Measurement lives in `tooling/router/eval/`. The 50-case labeled set is frozen:
+`prompts.jsonl` sha256
+`0dbf50cc4c86ee6ddaf87aa2c0647db3da5fe817f6473ca7adec1bfb623811dc`.
+
+| Arm | Retrieval text | recall@5 | top-1 |
+|---|---|---|---|
+| A | name + description | 0.900 | 0.800 |
+| B1 | name + description + intents | 1.000 | 1.000 |
+| B1, near-duplicate intents removed | same | 1.000 | 1.000 |
+
+The B1 gate passed, so the embedding router was not built.
+
+The 50-case labeled set was written by the same operator that wrote the routing
+intents; absolute Part B numbers are optimistic. Real validation is router.log
+over usage, not this set.
