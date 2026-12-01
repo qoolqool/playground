@@ -177,6 +177,31 @@ if [ -d "$PI_CONFIG_SRC" ]; then
   done
 fi
 
+# --- Agent-dir provider config (copy-if-absent) ---
+# The agent directory keeps user state (models.json, settings.json, auth.json)
+# in the container's writable layer. Seed the Ollama Cloud provider definition
+# only when a file is missing so a user's own model config is never replaced.
+# settings.json is additionally guarded by OLLAMA_API_KEY: without the key the
+# provider cannot authenticate, and installing it as the default would leave
+# the agent unable to start.
+PI_AGENT_SRC="/project/tooling/config/pi/agent"
+PI_AGENT_DST="$HOME/.pi/agent"
+if [ -d "$PI_AGENT_SRC" ]; then
+  mkdir -p "$PI_AGENT_DST"
+  for f in "$PI_AGENT_SRC"/*; do
+    [ -f "$f" ] || continue
+    name="$(basename "$f")"
+    if [ -e "$PI_AGENT_DST/$name" ]; then
+      echo "Kept existing agent config: $PI_AGENT_DST/$name"
+    elif [ "$name" = "settings.json" ] && [ -z "${OLLAMA_API_KEY:-}" ]; then
+      echo "Skipped agent settings.json: OLLAMA_API_KEY is not set"
+    else
+      cp "$f" "$PI_AGENT_DST/$name"
+      echo "Installed agent config: $PI_AGENT_DST/$name"
+    fi
+  done
+fi
+
 # --- Extension package updates ---
 # Bring all pi extension packages (pi-hermes-memory, @ollama/pi-web-search, ...)
 # to their latest versions on every container start. This is the safety net that
