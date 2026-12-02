@@ -79,6 +79,7 @@ function searchKbGotchas(query: string): string | null {
 
 function readHandoff(): string | null {
     if (!existsSync(HANDOFF_PATH)) return null;
+    if (!existsSync(RESUME_SCRIPT)) return null;
     try {
         const output = execSync(`bash "${RESUME_SCRIPT}"`, {
             encoding: "utf-8",
