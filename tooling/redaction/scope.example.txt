@@ -1,0 +1,17 @@
+# Redaction scope — identifiers that must never leave the machine.
+# Copy to /project/.pi/redaction/scope.txt (gitignored) and put real values there.
+# NEVER commit real terms: this example file is tracked.
+#
+# Format:  category | term | flags
+#   category  org | proj | host | net
+#   flags     case_sensitive   (default: case-insensitive)
+#
+# Prefix is derived from the category: org- proj- host- net-
+# Collision checks are per category.
+#
+# net terms are IPv4 or CIDR. Private ranges (10/8, 172.16/12, 192.168/16,
+# 100.64/10) are redacted automatically even when not listed here.
+org  | Acme Test Corp    | case_sensitive
+proj | test-project
+host | test-host.internal
+net  | 10.99.99.0/24

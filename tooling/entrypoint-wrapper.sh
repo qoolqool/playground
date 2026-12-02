@@ -200,6 +200,26 @@ if [ -f "/project/tooling/router/skill-router.ts" ]; then
   cp "/project/tooling/router/skill-router.ts" "$PI_DST/extensions/skill-router.ts"
   echo "Bootstrapped skill-router extension"
 fi
+if [ -f "/project/tooling/extensions/redact-scope.ts" ]; then
+  cp "/project/tooling/extensions/redact-scope.ts" "$PI_DST/extensions/redact-scope.ts"
+  echo "Bootstrapped redact-scope extension"
+fi
+
+# Redaction scope: seed the tracked example ONLY when no real scope file exists.
+# The real file holds company names and internal ranges — replacing it would
+# silently disable the control for the identifiers it lists.
+REDACT_DIR="/project/.pi/redaction"
+mkdir -p "$REDACT_DIR"
+if [ ! -f "$REDACT_DIR/scope.txt" ] && [ -f "/project/tooling/redaction/scope.example.txt" ]; then
+  cp "/project/tooling/redaction/scope.example.txt" "$REDACT_DIR/scope.txt"
+  echo "Seeded placeholder scope: $REDACT_DIR/scope.txt (replace before flipping PI_REDACT_MODE to on)"
+fi
+# C3: the key must outlive the container. Without a host mount the extension
+# generates one on first use and every historical surrogate becomes unmappable.
+if [ -z "${PI_REDACT_KEYFILE:-}" ]; then
+  echo "Warning: PI_REDACT_KEYFILE is unset; redact-scope will manage $REDACT_DIR/key inside the container."
+  echo "  Mount the key read-only from the host so a container recreate cannot orphan past surrogates."
+fi
 
 # Deploy pi config files (settings.json, package.json)
 if [ -d "$PI_CONFIG_SRC" ]; then
