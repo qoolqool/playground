@@ -226,6 +226,13 @@ Date: 2026-12-02.
 - **docs/:** still gitignored; the SDLC status notes from Phase 1.5 exist only
   in the working tree.
 
+### tooling/extensions
+
+- `logging.ts` is a library module (factory export), not an extension. Imported
+  by `subagent/index.ts` via `../logging.js` and deployed to
+  `~/.pi/agent/extensions/` by the Dockerfile alongside `subagent/` and
+  `agents/`. Do not copy it to project scope; it is not project-managed.
+
 ### Known issues not fixed in Phase 3
 
 - `resume-handoff.sh`, referenced by `tooling/extensions/resume-handoff.ts`, was

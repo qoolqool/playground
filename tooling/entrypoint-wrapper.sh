@@ -135,12 +135,28 @@ cleanup_circular_symlinks "$SKILLS_SRC"
 # When --project is used, /workspace points to a different directory than /project.
 # Pi discovers skills from .pi/skills/ in cwd (/workspace), so we bridge them
 # so Pi always finds the skills from /project regardless of which project is mounted.
-# When no --project is used, /workspace and /project are the same directory,
-# so the symlink would be circular — skip in that case.
-if [ "$(readlink -f /workspace 2>/dev/null || echo /workspace)" != "$(readlink -f /project 2>/dev/null || echo /project)" ]; then
+#
+# The comparison uses device:inode, not path strings. /workspace and /project can be
+# two bind mounts of the SAME directory, in which case readlink -f yields two
+# distinct strings ("/workspace" vs "/project") for one and the same tree. The old
+# string compare then took the branch below, rm -rf'd the real skills directory and
+# replaced it with a self-referential symlink. dev:inode is identical for both
+# mounts, so that case is now detected and skipped.
+#
+# Fails closed: if either path cannot be inspected, the bridge is skipped rather
+# than risk deleting a live tree.
+paths_are_distinct() {
+  local a b
+  a=$(stat -Lc '%d:%i' "$1" 2>/dev/null) || return 1
+  b=$(stat -Lc '%d:%i' "$2" 2>/dev/null) || return 1
+  [ -n "$a" ] && [ -n "$b" ] || return 1
+  [ "$a" != "$b" ]
+}
+
+if paths_are_distinct /workspace /project; then
   mkdir -p /workspace/.pi 2>/dev/null || {
     echo "Warning: Cannot write to /workspace/.pi (project directory may not exist on host)"
-    echo "  Create the directory on your host: mkdir -p $(readlink -f /workspace 2>/dev/null)"
+    echo "  Create the directory on your host: mkdir -p /workspace/.pi"
   }
   if [ -w /workspace/.pi ]; then
     # Remove existing dir/symlink at target to avoid conflicts
@@ -150,6 +166,12 @@ if [ "$(readlink -f /workspace 2>/dev/null || echo /workspace)" != "$(readlink -
     fi
     ln -sfn /project/.pi/skills /workspace/.pi/skills
     echo "Bridged skills: /workspace/.pi/skills → /project/.pi/skills"
+  fi
+else
+  if [ ! -d /workspace ]; then
+    echo "Warning: /workspace is not available; create it on your host so skills resolve"
+  else
+    echo "Skipped skills bridge: /workspace and /project are the same tree"
   fi
 fi
 
