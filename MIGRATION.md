@@ -198,3 +198,36 @@ section entirely, so both arms had identical prompts and the comparison
 measured nothing. The measured runs use `--tools read`; a probe confirmed the
 skills section is present and usage confirmed the active filter changes the
 request.
+
+## Phase 3c — cutover state
+
+Date: 2026-12-02.
+
+- **Chat:** Ollama Cloud direct (`ollama-cloud`, `deepseek-v4.1-flash`,
+  `OLLAMA_API_KEY`). No local runtime in the path.
+- **Local binary:** removed from the Dockerfile, entrypoint, and bashrc. The
+  running container still carries it until the tooling image is rebuilt; after
+  that `which ollama` returns nothing. Expected image delta is about 40 MB (the
+  binary was 40 MB inside a 1.2 GB image). `~/.ollama` was already empty of
+  models.
+- **Web tools:** `pi-web-search-lite` (MIT) replaces `@ollama/pi-web-search`.
+  Tool names are unchanged. `web_fetch` works without a key (html -> jina).
+  `web_search` needs `TAVILY_API_KEY` (or another provider's env var) and fails
+  with an explicit `provider "tavily" is missing an API key` message otherwise.
+  The config is `tooling/config/pi/agent/pi-web-search-lite/config.json`; keys
+  come from the environment, not the file.
+- **Router:** shadow, permanent default. `router.log` keeps appending.
+- **docs/:** still gitignored; the SDLC status notes from Phase 1.5 exist only
+  in the working tree.
+
+### Known issues not fixed in Phase 3
+
+- `resume-handoff.sh`, referenced by `tooling/extensions/resume-handoff.ts`, was
+  never present in this repo or the skill submodule (`git log --all` finds no
+  such path). `readHandoff()` catches the failure, so handoff injection is
+  silently skipped and bash prints an error on each run. A two-line
+  `existsSync` guard would silence the noise but not restore the feature; the
+  real fix is a separate task.
+- Testbed: gate 1's local LLM extraction now returns `None` and emits `E004`,
+  then falls back to the keyword parser. `test_contracts.py` asserts that
+  fallback path. No action taken (testbed is out of scope).
