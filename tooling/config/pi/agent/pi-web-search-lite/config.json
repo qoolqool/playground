@@ -1,0 +1,6 @@
+{
+  "provider": "tavily",
+  "fetch": {
+    "extractors": ["html", "jina"]
+  }
+}

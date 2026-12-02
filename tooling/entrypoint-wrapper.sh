@@ -203,10 +203,22 @@ if [ -d "$PI_AGENT_SRC" ]; then
       echo "Installed agent config: $PI_AGENT_DST/$name"
     fi
   done
+  # Extension config directories (e.g. pi-web-search-lite/config.json).
+  # Copied only when absent, same rule as the files above.
+  for d in "$PI_AGENT_SRC"/*/; do
+    [ -d "$d" ] || continue
+    name="$(basename "$d")"
+    if [ -e "$PI_AGENT_DST/$name" ]; then
+      echo "Kept existing agent config: $PI_AGENT_DST/$name"
+    else
+      cp -r "$d" "$PI_AGENT_DST/$name"
+      echo "Installed agent config: $PI_AGENT_DST/$name"
+    fi
+  done
 fi
 
 # --- Extension package updates ---
-# Bring all pi extension packages (pi-hermes-memory, @ollama/pi-web-search, ...)
+# Bring all pi extension packages (pi-hermes-memory, pi-web-search-lite, ...)
 # to their latest versions on every container start. This is the safety net that
 # prevents the "Package Updates Available" banner from persisting after a
 # `bootstrap -f` (which otherwise reverts to whatever stale versions are baked

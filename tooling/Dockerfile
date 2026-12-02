@@ -269,10 +269,11 @@ RUN echo "cachebust: $CACHEBUST" && \
 # Install pi-hermes-memory (persistent memory + session search + secret scanning)
 RUN pi install npm:pi-hermes-memory || true
 
-# Install @ollama/pi-web-search (web search tool). Kept in the Dockerfile so it
-# is pinned at build time and survives `bootstrap -f` (previously only added at
-# runtime, so it vanished on every rebuild).
-RUN pi install npm:@ollama/pi-web-search || true
+# Install pi-web-search-lite (MIT) for the web_search / web_fetch tools. Kept in
+# the Dockerfile so it is pinned at build time and survives `bootstrap -f`.
+# Config: ~/.pi/agent/pi-web-search-lite/config.json. The search key comes from
+# TAVILY_API_KEY (or another provider's env var); fetch works without one.
+RUN pi install npm:pi-web-search-lite || true
 
 # Inject the toolchain-built better-sqlite3 native addon (compiled in the
 # builder stage against Node ABI v137). Runtime has no compiler, so this
