@@ -117,3 +117,25 @@ provider prompt cache. The cache-cost measurement is a Phase 3 gate: run a fixed
 scripted session with the full skill list and with the shortlist, compare prompt
 tokens and cache-read tokens from the usage records, and only then enable
 `active`.
+
+## Chat provider (Phase 3a)
+
+Chat now reaches Ollama Cloud directly at `https://ollama.com/v1` with
+`OLLAMA_API_KEY` as the only credential. Provider id `ollama-cloud`, model
+`deepseek-v4.1-flash`. No local Ollama binary is in the path (it is removed in
+Phase 3c), and no `ollama signin` browser state is needed.
+
+The existing agent directory was merged narrowly rather than overwritten:
+
+- `defaultProvider` flipped from `ollama` to `ollama-cloud`, and `defaultModel`
+  set to `deepseek-v4.1-flash` because the cloud provider does not expose the
+  old `:cloud` alias. Every other key (`packages`, `tuiMode`,
+  `lastChangelogVersion`) was preserved.
+- The `ollama-cloud` provider entry was added to `models.json`, keeping the old
+  `ollama` entry as an unused fallback until Phase 3c.
+- Timestamped backups were written beside both files.
+
+A live probe resolved `provider=ollama-cloud`, `baseUrl=https://ollama.com/v1`,
+`id=deepseek-v4.1-flash`. The first two authenticated `/v1/chat/completions`
+calls returned 401 immediately after the key was supplied; a retry seconds
+later returned 200 without changing the config, so `authHeader` was not needed.
