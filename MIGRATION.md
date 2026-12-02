@@ -139,3 +139,50 @@ A live probe resolved `provider=ollama-cloud`, `baseUrl=https://ollama.com/v1`,
 `id=deepseek-v4.1-flash`. The first two authenticated `/v1/chat/completions`
 calls returned 401 immediately after the key was supplied; a retry seconds
 later returned 200 without changing the config, so `authHeader` was not needed.
+
+## Router cache measurement (Phase 3b)
+
+Fixed 7-turn session at `/workspace/dev/router-cache/session.jsonl`, sha256
+`77e0362a1f1b5b251f189a2657066dece6de61ef92ca3424bb4d70a7c63cb7e3`. Each turn
+ran as its own `pi -p` process continuing one session id, with `--tools read`
+and a constant instruction not to read files, so the two arms differ only in
+the skills section. `notices.cacheMisses`/`cacheWarming` were enabled and
+`cacheWarming` was set to `off` for the runs. Cost is not exposed: the model
+entry carries no price metadata and `totalFromProvider` is false.
+
+Warm pair (second run of each mode), per-turn prompt tokens:
+
+| Turn | A prompt | A cache | A billable | B prompt | B cache | B billable |
+|---|---|---|---|---|---|---|
+| 1 | 7,863 | 7,808 | 55 | 4,405 | 4,352 | 53 |
+| 2 | 8,707 | 8,576 | 131 | 5,278 | 4,480 | 798 |
+| 3 | 10,968 | 10,880 | 88 | 7,563 | 4,352 | 3,211 |
+| 4 | 12,245 | 12,160 | 85 | 8,663 | 4,352 | 4,311 |
+| 5 | 13,533 | 13,440 | 93 | 10,031 | 4,736 | 5,295 |
+| 6 | 14,885 | 14,848 | 37 | 11,404 | 4,736 | 6,668 |
+| 7 | 15,925 | 15,872 | 53 | 12,090 | 4,224 | 7,866 |
+| **Total** | **84,126** | **83,584** | **542** | **59,434** | **31,232** | **28,202** |
+
+`billable` is non-cached input, the tokens billed at the full input rate.
+
+**Decision: stay shadow.** Active lowers total prompt tokens by 29% but raises
+full-price input from 542 to 28,202, because the skills section changes every
+turn and the prefix cache does not survive past that point. The endpoint's
+`prompt_tokens_details.cached_tokens` collapses from ~84k to ~31k. The rule
+(B_billable > A_billable) is met, so the default stays `shadow`.
+
+The two definitions of billable point opposite ways. Counting cache reads at
+the full input rate, B is 29% cheaper. Counting only non-cached input, B is 52×
+more expensive. With no price sheet, the crossover is a cached token costing
+52.8% of a fresh one: below that, shadow is cheaper, and cache-read rates are
+normally well below it. Revisit if the endpoint's pricing says otherwise.
+
+Zero-machinery fallback if the shortlist is wanted without active filtering:
+mark low-frequency skills `disable-model-invocation: true` and reach them with
+`/skill:name`. That removes distractors from the prompt with no cache cost.
+
+Method note: the first attempt used `--no-tools`, and Pi then omits the skills
+section entirely, so both arms had identical prompts and the comparison
+measured nothing. The measured runs use `--tools read`; a probe confirmed the
+skills section is present and usage confirmed the active filter changes the
+request.
