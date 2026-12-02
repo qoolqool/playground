@@ -119,22 +119,6 @@ RUN set -eux; \
 RUN npm install -g typescript pnpm pptxgenjs@^4.0.1 && npm cache clean --force
 
 
-# --- OLLAMA (standalone binary, no models) ----------------------------
-RUN set -eux; \
-    ARCH="$(uname -m)"; \
-    case "$ARCH" in \
-      x86_64)  GOARCH="amd64" ;; \
-      aarch64|arm64) GOARCH="arm64" ;; \
-      *) echo "Unsupported arch: $ARCH"; exit 1 ;; \
-    esac; \
-    curl -fsSL "https://github.com/ollama/ollama/releases/latest/download/ollama-linux-${GOARCH}.tar.zst" \
-      -o /tmp/ollama.tar.zst; \
-    zstd -d < /tmp/ollama.tar.zst | tar -xf - -C /tmp; \
-    mv /tmp/bin/ollama /usr/local/bin/ollama; \
-    chmod +x /usr/local/bin/ollama; \
-    rm -rf /tmp/ollama.tar.zst /tmp/bin /tmp/lib; \
-    ollama --version
-
 # --- NEOVIM + STARSHIP ------------------------------------------------
 RUN set -eux; \
     ARCH="$(uname -m)"; \
@@ -298,9 +282,9 @@ COPY --chown=tool:tool extensions/resume-handoff.ts /home/tool/.pi/agent/extensi
 COPY --chown=tool:tool scripts/atlassian-cli.py scripts/atlassian-cli.py
 
 # --- KNOWLEDGEBASE VECTOR SEARCH + CENTRAL KB CLI --------------------------------
-# Central KB CLI only. Local vector DB removed in favor of graphify/Ollama.
-# kb-cli.py is bundled inside skill-marketplace submodule.
-# Embeddings: Central KB embed-server HTTP sidecar or Ollama bge-small:latest fallback.
+# Central KB CLI only. kb-cli.py is bundled inside the skill-marketplace
+# submodule. Embeddings: Central KB embed-server HTTP sidecar (bge-small,
+# 384-dim, port 9001).
 
 # Install kb CLI (Central Knowledge Base)
 COPY --chown=tool:tool skills/install-kb-cli/ /tmp/kb-skill/
@@ -317,9 +301,6 @@ RUN rm -rf /tmp/* /home/tool/.npm /home/tool/.cache/node /home/tool/.cache/pip 2
     apt-get autoremove -y --purge && rm -rf /var/lib/apt/lists/*
 
 USER tool
-
-# Ollama (standalone binary — used for LLM inference and embeddings)
-ENV OLLAMA_HOME=/home/tool/.ollama
 
 WORKDIR /project
 

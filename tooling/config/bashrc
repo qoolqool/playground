@@ -138,12 +138,3 @@ alias hu='helm upgrade'
 alias hd='helm delete'
 alias hs='helm status'
 
-# ============================================
-# AI / OLLAMA ALIASES
-# ============================================
-alias ollama-run='ollama run'
-
-# Launch pi with a local model (host's GPU via OLLAMA_HOST)
-pi-local() {
-  OLLAMA_HOST=${HOST_IP:-host.docker.internal}:11434 ollama launch pi --model "$@"
-}

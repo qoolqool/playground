@@ -182,7 +182,7 @@ fi
 
 # --- Agent-dir provider config (copy-if-absent) ---
 # The agent directory keeps user state (models.json, settings.json, auth.json)
-# in the container's writable layer. Seed the Ollama Cloud provider definition
+# in the container's writable layer. Seed the cloud provider definition
 # only when a file is missing so a user's own model config is never replaced.
 # settings.json is additionally guarded by OLLAMA_API_KEY: without the key the
 # provider cannot authenticate, and installing it as the default would leave
@@ -239,20 +239,7 @@ if [ ! -d "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy" ]; then
 fi
 echo "╔========================================================╗"
 echo "|    Tooling Container                                    |"
-echo "|    Ollama is now running in paperclip container        |"
-echo "|    Ollama URL: http://127.0.0.1:11434                  |"
-
-# Detect host IP for local model access (UX: OLLAMA_HOST)
-# Docker uses host.docker.internal; Podman uses host.containers.internal
-if getent hosts host.docker.internal >/dev/null 2>&1; then
-  export HOST_IP=$(getent hosts host.docker.internal | awk '{print $1}')
-elif getent hosts host.containers.internal >/dev/null 2>&1; then
-  export HOST_IP=$(getent hosts host.containers.internal | awk '{print $1}')
-elif command -v ip >/dev/null 2>&1; then
-  export HOST_IP=$(ip route | awk '/default/ {print $3}')
-fi
-export HOST_IP=${HOST_IP:-localhost}
-echo "|    Host IP (local models): $HOST_IP                     "
+echo "|    Chat: cloud API (see ~/.pi/agent/models.json)        |"
 echo "╚════════════════════════════════════════════════════════╝"
 
 alias vi=nvim
@@ -266,15 +253,9 @@ if [ -f /project/tooling/skills/install-kb-cli/kb-cli.py ]; then
   echo "Synced kb CLI from source"
 fi
 
-# --- Auto-start ollama serve (background) ---
-if ! pgrep -f 'ollama serve' >/dev/null 2>&1; then
-  nohup ollama serve >/dev/null 2>&1 &
-  echo "Started ollama serve (background)"
-fi
-
-# Execute the main command. If no command is given, default to running ollama
+# Execute the main command. With no command, drop into a shell.
 if [ $# -gt 0 ]; then
     exec "$@"
 else
-    exec ollama serve
+    exec bash
 fi
