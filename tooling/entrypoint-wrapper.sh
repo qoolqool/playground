@@ -182,11 +182,20 @@ PI_CONFIG_SRC="/project/tooling/config/pi"
 PI_DST="/project/.pi"
 mkdir -p "$PI_DST/extensions"
 
+# Retired extension: resume-handoff was removed from the repo (see MIGRATION.md).
+# Its deployed copy lives under the volume-mounted .pi/, so a rebuild alone does
+# not delete it, and an orphaned .ts in extensions/ stays loadable. Prune both
+# scopes here so the retirement survives a container restart.
+for stale in \
+  "$PI_DST/extensions/resume-handoff.ts" \
+  "$HOME/.pi/agent/extensions/resume-handoff.ts"; do
+  if [ -e "$stale" ]; then
+    rm -f "$stale"
+    echo "Removed retired extension: $stale"
+  fi
+done
+
 # Deploy extension source
-if [ -f "/project/tooling/extensions/resume-handoff.ts" ]; then
-  cp "/project/tooling/extensions/resume-handoff.ts" "$PI_DST/extensions/resume-handoff.ts"
-  echo "Bootstrapped resume-handoff extension"
-fi
 if [ -f "/project/tooling/router/skill-router.ts" ]; then
   cp "/project/tooling/router/skill-router.ts" "$PI_DST/extensions/skill-router.ts"
   echo "Bootstrapped skill-router extension"

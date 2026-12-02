@@ -52,7 +52,8 @@ The `resume-handoff` extension is untouched. It still runs its KB-gotcha search
 and still injects hints; it simply no longer produces an obs event as a side
 effect. Verification was command-level (its exact search command exits 0); the
 extension host itself was not run, so a live agent turn in Phase 3 will be the
-first end-to-end exercise of that path.
+first end-to-end exercise of that path. (Superseded 2026-12-02: the extension
+was removed, see *resume-handoff extension removed*.)
 
 SDLC status notes for the removed obs workstream live in the working tree only;
 `docs/` is gitignored by design. Un-ignoring `docs/sdlc/` is a one-line follow-up
@@ -239,7 +240,8 @@ Date: 2026-12-02.
   never present in this repo or the skill submodule (`git log --all` finds no
   such path). An `existsSync` guard is now in place, so the failure is silent
   and handoff injection is skipped. The feature itself is still missing; the
-  real fix is a separate task.
+  real fix is a separate task. (Superseded 2026-12-02: the extension was
+  removed instead, see *resume-handoff extension removed*.)
 - Testbed: gate 1's local LLM extraction now returns `None` and emits `E004`,
   then falls back to the keyword parser. `test_contracts.py` asserts that
   fallback path. No action taken (testbed is out of scope).
@@ -288,7 +290,8 @@ a Dockerfile `COPY`. Both copies were byte-identical, and each kept its own
 of a session onward. The user-level `COPY` is gone; project-scope registration
 is kept, because the extension hardcodes
 `/project/.pi/skills/distill-and-index/resume-handoff.sh` and only makes sense
-inside this project.
+inside this project. (Superseded 2026-12-02: the extension was removed, see
+*resume-handoff extension removed*.)
 
 ### Skills bridge no longer creates a self-referential symlink
 
@@ -300,3 +303,47 @@ different trees. It then ran the bridge branch, `rm -rf`'d the real
 symbolic links` on every turn. The guard now compares `stat -Lc '%d:%i'`
 (device:inode) and fails closed: if either path cannot be inspected it skips
 the bridge rather than delete a live tree.
+
+### resume-handoff extension removed
+
+Deleted `tooling/extensions/resume-handoff.ts`, the registration in
+`tooling/config/pi/settings.json`, the deploy step in `entrypoint-wrapper.sh`,
+and `tooling/config/settings.json` (an unreferenced leftover whose only content
+was the same registration). `tooling/config/agents.md` no longer claims the
+extension runs the pre-work KB search.
+
+The deployed copy is not in the image's writable layer: it sits in the
+volume-mounted `/project/.pi/extensions/`, so it survives a rebuild. The
+entrypoint therefore deletes `resume-handoff.ts` from both
+`/project/.pi/extensions/` and `~/.pi/agent/extensions/` at boot. Without that
+step the file is an orphan that reloads the moment anything re-adds the
+settings entry.
+
+Why removal rather than another repair:
+
+- The handoff half never worked. `resume-handoff.sh` exists in neither this
+  repo nor the skill submodule (`git log --all` finds no such path), so
+  `readHandoff()` returned `null` on every run and the 45 lines in
+  `knowledgebase/handoffs/handoff.yaml` were never injected. The `existsSync`
+  guard only hid the failure.
+- The gotcha half was mostly inert. It matched `msg.role === "tool"` while
+  current pi emits `role: "toolResult"`, so failed tool calls never reached the
+  scan; only troubleshooting keywords in the user's own prompt did.
+- It injected empty results. `searchKbGotchas()` rejects output containing
+  `No results`, but the search script prints `Results: 0 candidates, top 3:`
+  for an empty namespace, which passed the check. `knowledgebase/gotchas/` does
+  not exist, so any triggered turn appended an empty `## KB Gotchas` section.
+
+What went with it, deliberately: the post-turn gotcha search (inert per above)
+and the `session_before_compact` hook that ran `load-kb-to-memory.py`. The
+vector DB now refreshes only when the distill-and-index skill runs indexing
+manually (`DISTILL_INDEX_ENABLED=1`). If that turns out to matter, lift the
+re-index into its own small extension rather than restoring this one.
+
+Verified after removal: a probe on `before_provider_request` across a full turn
+(with an intentionally failing `cat`, plus troubleshooting wording in the
+prompt) shows zero `## KB Gotchas Matching This Issue` headers, zero
+`Pending Handoff from Previous Session` headers, an unchanged skill count of
+31, and empty stderr. The only remaining mention of the extension was the
+image-baked `/home/tool/.pi/agent/AGENTS.md`, which is built from
+`tooling/config/agents.md`; the repo copy is fixed, so a rebuild clears it.
