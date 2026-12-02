@@ -240,15 +240,13 @@ if [ -d "$PI_AGENT_SRC" ]; then
 fi
 
 # --- Extension package updates ---
-# Bring all pi extension packages (pi-hermes-memory, pi-web-search-lite, ...)
-# to their latest versions on every container start. This is the safety net that
-# prevents the "Package Updates Available" banner from persisting after a
-# `bootstrap -f` (which otherwise reverts to whatever stale versions are baked
-# into the image). Non-fatal: if offline or npm is unreachable, we keep going.
-if command -v pi >/dev/null 2>&1; then
-  echo "Updating pi extension packages to latest..."
-  pi update --extensions || echo "⚠ pi update --extensions failed (non-fatal)"
-fi
+# Extension versions are pinned at image build; updates are an explicit rebuild
+# operation. This block used to run `pi update --extensions` on every container
+# start, which floated pi-hermes-memory to a newer version than the better-sqlite3
+# native addon the Dockerfile compiles and injects. The result was silent
+# breakage at runtime (addon.initialize is not a function), disabling memory,
+# session search and live indexing mid-life of a container. See MIGRATION.md.
+echo "Extension updates are managed via rebuild; see MIGRATION.md"
 
 # Ensure nvim plugins & tools are installed (first run only)
 if [ ! -d "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy" ]; then
