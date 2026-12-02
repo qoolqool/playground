@@ -214,8 +214,14 @@ Date: 2026-12-02.
   Tool names are unchanged. `web_fetch` works without a key (html -> jina).
   `web_search` needs `TAVILY_API_KEY` (or another provider's env var) and fails
   with an explicit `provider "tavily" is missing an API key` message otherwise.
-  The config is `tooling/config/pi/agent/pi-web-search-lite/config.json`; keys
-  come from the environment, not the file.
+  The config is `tooling/config/pi/agent/pi-web-search-lite/config.json`.
+
+  pi-web-search-lite reads provider keys from environment variables directly;
+  the `"env:NAME"` form is not valid in `apiKeys`. To supply a Tavily key: set
+  `TAVILY_API_KEY` in the container environment (env takes precedence over
+  `config.apiKeys.tavily`). The config file lives at
+  `<agent-dir>/pi-web-search-lite/config.json`, not
+  `~/.pi/agent/web-search.json`.
 - **Router:** shadow, permanent default. `router.log` keeps appending.
 - **docs/:** still gitignored; the SDLC status notes from Phase 1.5 exist only
   in the working tree.
