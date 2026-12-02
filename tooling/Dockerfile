@@ -288,7 +288,13 @@ RUN mkdir -p /home/tool/.pi/agent
 COPY --chown=tool:tool config/agents.md /home/tool/.pi/agent/AGENTS.md
 
 # --- RESUME-HANDOFF EXTENSION -------------------------------------------
-COPY --chown=tool:tool extensions/resume-handoff.ts /home/tool/.pi/agent/extensions/resume-handoff.ts
+# Project scope only: entrypoint-wrapper.sh copies it into
+# /project/.pi/extensions/ and settings.json registers it there. It is
+# deliberately NOT copied to ~/.pi/agent/extensions/, because loading it from
+# both scopes registers before_agent_start twice and each copy injects its own
+# "## KB Gotchas" block, duplicating that header from the second turn onward.
+# It also hardcodes /project/.pi/skills/distill-and-index/..., so user scope is
+# semantically wrong for it.
 
 # --- ATLASSIAN CLI SCRIPT ------------------------------------------------
 COPY --chown=tool:tool scripts/atlassian-cli.py scripts/atlassian-cli.py
