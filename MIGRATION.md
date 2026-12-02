@@ -237,10 +237,66 @@ Date: 2026-12-02.
 
 - `resume-handoff.sh`, referenced by `tooling/extensions/resume-handoff.ts`, was
   never present in this repo or the skill submodule (`git log --all` finds no
-  such path). `readHandoff()` catches the failure, so handoff injection is
-  silently skipped and bash prints an error on each run. A two-line
-  `existsSync` guard would silence the noise but not restore the feature; the
+  such path). An `existsSync` guard is now in place, so the failure is silent
+  and handoff injection is skipped. The feature itself is still missing; the
   real fix is a separate task.
 - Testbed: gate 1's local LLM extraction now returns `None` and emits `E004`,
   then falls back to the keyword parser. `test_contracts.py` asserts that
   fallback path. No action taken (testbed is out of scope).
+
+## Post-rebuild cleanup (2026-12-02)
+
+### Memory was silently dead: better-sqlite3 addon drift
+
+`pi-hermes-memory@0.11.0` requires `better-sqlite3 ^13.0.3`, whose
+`lib/database.js` calls `addon.initialize(...)`. The Dockerfile compiled and
+injected `better-sqlite3@12.11.1`, whose addon exports `Database`, `Statement`,
+`StatementIterator`, `Backup` and `setErrorConstructor` but no `initialize`.
+Every database open therefore threw `TypeError: addon.initialize is not a
+function`, which disabled persistent memory, session search, live session
+indexing and secret scanning. It surfaced only as a warning:
+
+```
+⚠️ Live session indexing failed: addon.initialize is not a function
+```
+
+Nothing pinned the extension (empty `dependencies`, an unversioned
+`pi install` in the Dockerfile, an unversioned `npm:` entry in
+`settings.json`), and the entrypoint ran `pi update --extensions` on every
+start, so the extension could float past the addon that was baked into the
+image.
+
+Fixes: the builder stage now compiles `better-sqlite3@13.2.0`, the build fails
+if `addon.initialize` is missing, and `pi-hermes-memory` is pinned to `0.11.0`
+(the current `latest`) at build time.
+
+### Extension updates are rebuild-managed
+
+Extension versions are pinned at image build. Updates require a rebuild. The
+previous auto-update in `entrypoint-wrapper.sh` was removed because it caused
+better-sqlite3 ABI drift (native addon 12.11.1 vs extension requiring 13.x).
+The Dockerfile builder now includes a guard that fails the build if
+`addon.initialize` is missing.
+
+### resume-handoff is project scope only
+
+`resume-handoff.ts` was registered twice: explicitly in
+`/project/.pi/settings.json` and auto-loaded from `~/.pi/agent/extensions/` via
+a Dockerfile `COPY`. Both copies were byte-identical, and each kept its own
+`pendingKbHints` and registered its own `before_agent_start`, so two
+`## KB Gotchas Matching This Issue` blocks were injected from the second turn
+of a session onward. The user-level `COPY` is gone; project-scope registration
+is kept, because the extension hardcodes
+`/project/.pi/skills/distill-and-index/resume-handoff.sh` and only makes sense
+inside this project.
+
+### Skills bridge no longer creates a self-referential symlink
+
+`/workspace` and `/project` are two bind mounts of the same directory, so the
+entrypoint's `readlink -f` string comparison saw `/workspace` vs `/project` as
+different trees. It then ran the bridge branch, `rm -rf`'d the real
+`/workspace/.pi/skills` and replaced it with
+`/project/.pi/skills -> /project/.pi/skills`, printing `Too many levels of
+symbolic links` on every turn. The guard now compares `stat -Lc '%d:%i'`
+(device:inode) and fails closed: if either path cannot be inspected it skips
+the bridge rather than delete a live tree.
