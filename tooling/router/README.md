@@ -56,3 +56,16 @@ never passes zero skills.
 # quick check of the retriever without pi
 echo "turn this into slides" | python3 tooling/router/route.py --k 8
 ```
+
+## Measurement prerequisites
+
+The cache comparison depends on two Pi behaviours that are easy to miss:
+
+- `--tools read` is required for the skills section to be advertised at all.
+  `--no-tools` silently omits the section, so both arms become identical and the
+  measurement is meaningless.
+- `before_agent_start` probe handlers run before the router handler, so a probe
+  that reads `event.systemPromptOptions.skills` sees the unfiltered list even in
+  active mode. Measure by usage delta, not by inspecting the prompt.
+
+See `MIGRATION.md` for the Phase 3b numbers and the shadow-permanent decision.

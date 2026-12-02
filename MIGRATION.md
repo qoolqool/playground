@@ -173,13 +173,25 @@ turn and the prefix cache does not survive past that point. The endpoint's
 
 The two definitions of billable point opposite ways. Counting cache reads at
 the full input rate, B is 29% cheaper. Counting only non-cached input, B is 52×
-more expensive. With no price sheet, the crossover is a cached token costing
-52.8% of a fresh one: below that, shadow is cheaper, and cache-read rates are
-normally well below it. Revisit if the endpoint's pricing says otherwise.
+more expensive.
 
-Zero-machinery fallback if the shortlist is wanted without active filtering:
-mark low-frequency skills `disable-model-invocation: true` and reach them with
-`/skill:name`. That removes distractors from the prompt with no cache cost.
+Cache measurement was token-based; Ollama Cloud pricing is not exposed via the
+API (`totalFromProvider: false`). The shadow recommendation holds under any
+cache-read rate below 52.8% of full input rate, which is the crossover computed
+from the 3b data. If Ollama Cloud pricing changes such that cache reads exceed
+52.8%, re-run the 3b harness (`/workspace/dev/router-cache/`).
+
+The per-turn billable-input penalty of active mode grows with session length
+(turn 1: ~1x, turn 4: ~50x, turn 7: ~148x) because the skills block invalidates
+the prefix cache, and everything downstream, including accumulated
+conversation, re-bills at full price. Shadow amortizes to near-zero marginal
+cost per turn.
+
+If routing is ever needed despite the cache cost (e.g., a larger catalog where
+the skills section becomes a real capacity concern), the zero-cache-cost
+fallback is `disable-model-invocation: true` on low-frequency skills plus
+`/skill:name` access. This removes distractors without changing the skills
+section per turn.
 
 Method note: the first attempt used `--no-tools`, and Pi then omits the skills
 section entirely, so both arms had identical prompts and the comparison
