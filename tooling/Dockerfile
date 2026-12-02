@@ -29,16 +29,25 @@ RUN set -eux; \
     rm -rf /tmp/node.tar.gz; \
     node --version; npm --version
 
-# Fetch better-sqlite3 (the exact version pi-hermes-memory uses) WITHOUT
-# running its install script. npm 12 blocks install scripts by default, and
-# --build-from-source is no longer a supported flag, so we compile explicitly
-# below with node-gyp (which already works in the container's live fix).
+# Fetch better-sqlite3 (pinned to match pi-hermes-memory's better-sqlite3
+# requirement; the guard below fails the build if the native addon's API drifts)
+# WITHOUT running its install script. npm 12 blocks install scripts by default,
+# and --build-from-source is no longer a supported flag, so we compile
+# explicitly below with node-gyp (which already works in the container's live fix).
+#
+# Version note: pi-hermes-memory@0.11.0 requires better-sqlite3 ^13.0.3, whose
+# lib/database.js calls addon.initialize(). A 12.x addon exports only
+# setErrorConstructor and throws "addon.initialize is not a function" on every
+# database open, which silently disables memory, session search and live indexing.
 RUN mkdir -p /build && cd /build && \
     npm init -y >/dev/null && \
-    npm install --ignore-scripts better-sqlite3@12.11.1 && \
+    npm install --ignore-scripts better-sqlite3@13.2.0 && \
     cd node_modules/better-sqlite3 && \
     npx --yes node-gyp rebuild --release && \
-    node -e "require(process.cwd()); console.log('better-sqlite3 compiled OK')" && \
+    node -e "const a=require(process.cwd()); \
+      if (typeof a.initialize!=='function') { \
+        console.error('addon.initialize missing: addon/extension version drift'); process.exit(1); } \
+      console.log('better-sqlite3 compiled OK')" && \
     ls -la build/Release/better_sqlite3.node
 
 # =============================================================
@@ -251,7 +260,10 @@ RUN echo "cachebust: $CACHEBUST" && \
     ls -1 /home/tool/.pi/agent/skills
 
 # Install pi-hermes-memory (persistent memory + session search + secret scanning)
-RUN pi install npm:pi-hermes-memory || true
+# Version pinned: extension updates are an explicit rebuild operation (see
+# MIGRATION.md), so this package cannot float past the better-sqlite3 native
+# addon compiled above and re-introduce the addon.initialize() mismatch.
+RUN pi install npm:pi-hermes-memory@0.11.0 || true
 
 # Install pi-web-search-lite (MIT) for the web_search / web_fetch tools. Kept in
 # the Dockerfile so it is pinned at build time and survives `bootstrap -f`.
