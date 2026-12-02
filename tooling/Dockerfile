@@ -278,6 +278,23 @@ COPY --from=better-sqlite3-builder --chown=tool:tool \
     /build/node_modules/better-sqlite3/build/Release/better_sqlite3.node \
     /home/tool/.pi/agent/npm/node_modules/better-sqlite3/build/Release/better_sqlite3.node
 
+# --- Runtime guard: the addon npm RESOLVED must be the one we shipped --------
+# The builder-stage guard validates the addon we compiled. It cannot see what
+# `pi install` resolved for pi-hermes-memory's ^13.0.3 range, and that gap is
+# the same class of assumption as the stale "exact version" comment that let
+# the original 12.11.1/13.x drift ship. Assert the hoisted, resolved package at
+# the path the COPY above targets, so a re-resolution or a future 13.x cannot
+# produce an image whose addon lacks addon.initialize(). Runs after the COPY on
+# purpose: before it, the npm-installed addon is what would be tested.
+RUN node -e ' \
+    const p = require("/home/tool/.pi/agent/npm/node_modules/better-sqlite3/package.json"); \
+    const a = require("/home/tool/.pi/agent/npm/node_modules/better-sqlite3"); \
+    if (typeof a.initialize !== "function") { \
+      console.error("ABI mismatch: resolved better-sqlite3 " + p.version + " lacks addon.initialize"); \
+      process.exit(1); \
+    } \
+    console.log("resolved better-sqlite3 " + p.version + " has addon.initialize");'
+
 # Install subagent extension and agent definitions
 COPY --chown=tool:tool extensions/logging.ts /home/tool/.pi/agent/extensions/logging.ts
 COPY --chown=tool:tool extensions/subagent/ /home/tool/.pi/agent/extensions/subagent/
