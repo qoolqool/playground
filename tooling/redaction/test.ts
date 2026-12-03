@@ -102,14 +102,14 @@ function makeCfg(
 const baseCfg = makeCfg(
     [
         "proj | playground",
-        "host | x402.local",
+        "host | example.local",
         "org | Acme Test Corp | case_sensitive",
     ].join("\n"),
 );
 
 {
     const again = makeCfg(
-        ["proj | playground", "host | x402.local", "org | Acme Test Corp | case_sensitive"].join("\n"),
+        ["proj | playground", "host | example.local", "org | Acme Test Corp | case_sensitive"].join("\n"),
     );
     const key = `proj\u0000playground`;
     check(
@@ -127,7 +127,7 @@ check(
 
 check("surrogate width is 8 hex", baseCfg.surrogateWidth === 8);
 
-for (const ip of ["10.20.0.10", "172.28.1.20", "192.168.100.183", "100.100.5.7"]) {
+for (const ip of ["10.20.0.10", "172.20.1.20", "192.168.10.20", "100.100.5.7"]) {
     const surrogate = ipToSurrogate(ip);
     check(
         `ip round-trip ${ip} -> ${surrogate}`,
@@ -167,8 +167,8 @@ check("surrogates are self-identifying", once.hits.every((h) => isSurrogate(h.su
 }
 
 {
-    const fqdnCfg = makeCfg("host | x402.local");
-    const out = redactText("connect to seller.x402.local now", fqdnCfg, "t");
+    const fqdnCfg = makeCfg("host | example.local");
+    const out = redactText("connect to seller.example.local now", fqdnCfg, "t");
     check("host term matched across a subdomain label boundary", out.hits.length === 1);
 }
 
@@ -183,13 +183,13 @@ check(
 
 // 1. Regex surrogate hashes the MATCHED SUBSTRING, not the pattern.
 {
-    const cfg = makeCfg("proj | /playground-[a-z0-9-]+/");
-    const text = "playground-prod then playground-dev then playground-prod";
+    const cfg = makeCfg("proj | /project-[a-z0-9-]+/");
+    const text = "project-prod then project-dev then project-prod";
     const { hits } = redactText(text, cfg, "t", newCtx(cfg), KEY);
 
-    const prod = hits.filter((h) => h.real === "playground-prod").map((h) => h.surrogate);
-    const dev = hits.filter((h) => h.real === "playground-dev").map((h) => h.surrogate);
-    const expected = `proj-${createHmac("sha256", KEY).update("playground-prod").digest("hex").slice(0, 8)}`;
+    const prod = hits.filter((h) => h.real === "project-prod").map((h) => h.surrogate);
+    const dev = hits.filter((h) => h.real === "project-dev").map((h) => h.surrogate);
+    const expected = `proj-${createHmac("sha256", KEY).update("project-prod").digest("hex").slice(0, 8)}`;
 
     check("two distinct matches get two distinct surrogates", new Set([prod[0], dev[0]]).size === 2);
     check("same substring gets the same surrogate", prod.length === 2 && prod[0] === prod[1]);
@@ -245,7 +245,7 @@ throws("bare .* rejected", () => parseEntries("proj | /.*/", "t"));
     const dir = mkdtempSync(join(tmpdir(), "redact-scope-"));
     const scopePath = join(dir, "scope.txt");
     const matchesPath = join(dir, "matches.jsonl");
-    writeFileSync(scopePath, "proj | /playground-[a-z0-9-]+/\nhost | x402.local\n");
+    writeFileSync(scopePath, "proj | /project-[a-z0-9-]+/\nhost | example.local\n");
 
     process.env.PI_REDACT_SCOPE = scopePath;
     process.env.PI_REDACT_MATCHES = matchesPath;
@@ -253,7 +253,7 @@ throws("bare .* rejected", () => parseEntries("proj | /.*/", "t"));
 
     const cfg = loadConfig({ mode: "on", scopePath, matchesPath })!;
     const ctx = newCtx(cfg);
-    const { out, hits } = redactText("deploy playground-prod on seller.x402.local", cfg, "t", ctx, KEY);
+    const { out, hits } = redactText("deploy project-prod on seller.example.local", cfg, "t", ctx, KEY);
     persistMatches(cfg, ctx);
 
     const reloaded = loadConfig({ mode: "on", scopePath, matchesPath })!;
@@ -266,7 +266,7 @@ throws("bare .* rejected", () => parseEntries("proj | /.*/", "t"));
     check("persisted map restores the original text", out.includes(regexHit.surrogate));
     check(
         "literal surrogates stay recomputable without the file",
-        reloaded.toSurrogate.get("host\u0000x402.local") === cfg.toSurrogate.get("host\u0000x402.local"),
+        reloaded.toSurrogate.get("host\u0000example.local") === cfg.toSurrogate.get("host\u0000example.local"),
     );
     delete process.env.PI_REDACT_SCOPE;
     delete process.env.PI_REDACT_MATCHES;
@@ -347,10 +347,10 @@ class _ModelRuntime {
 const wrapCfg = makeCfg(
     [
         "proj | playground",
-        "proj | /playground-[a-z0-9-]+/",
-        "host | x402.local",
+        "proj | /project-[a-z0-9-]+/",
+        "host | example.local",
         "host | /[a-z0-9][a-z0-9-]*\\.(internal|corp|lan|local)(?![a-z0-9-])/",
-        "net  | 172.28.1.0/24",
+        "net  | 172.20.1.0/24",
     ].join("\n"),
 );
 const wrapState = (mode: Cfg["mode"]): WrapState => ({ cfg: { ...wrapCfg, mode }, key: KEY });
@@ -358,16 +358,16 @@ const wrapState = (mode: Cfg["mode"]): WrapState => ({ cfg: { ...wrapCfg, mode }
 const chatContext = () => ({
     systemPrompt: "repo at /lab/playground/tooling",
     messages: [
-        { role: "user", content: "deploy playground-prod at 172.28.1.5" },
+        { role: "user", content: "deploy project-prod at 172.20.1.5" },
         {
             role: "assistant",
             content: [
-                { type: "thinking", thinking: "check playground-staging", thinkingSignature: "OPAQUE" },
+                { type: "thinking", thinking: "check project-staging", thinkingSignature: "OPAQUE" },
                 {
                     type: "toolCall",
                     id: "c1",
                     name: "bash",
-                    arguments: { command: "ping dc01-jump.corp", path: "/lab/playground/x" },
+                    arguments: { command: "ping srv01-jump.corp", path: "/lab/playground/x" },
                 },
             ],
         },
@@ -404,7 +404,7 @@ const chatContext = () => ({
     check("pass-through does not clone the context", runtime.seen[0].context === ctx);
     check(
         "pass-through leaves real identifiers alone",
-        JSON.stringify(runtime.seen[0].context).includes("playground-prod"),
+        JSON.stringify(runtime.seen[0].context).includes("project-prod"),
     );
 }
 
@@ -415,13 +415,13 @@ const chatContext = () => ({
     const ctx = chatContext();
     runtime.stream(null, ctx, { maxTokens: 8 });
     const sent = JSON.stringify(runtime.seen[0].context);
-    check("hookless call is redacted", !sent.includes("playground-prod") && /proj-[0-9a-f]{8}/.test(sent));
-    check("private IP in a hookless call is redacted", !sent.includes("172.28.1.5") && sent.includes("198.28.1.5"));
-    check("thinking text is redacted", !JSON.stringify(runtime.seen[0].context).includes("playground-staging"));
-    check("the caller's context is not mutated", JSON.stringify(ctx).includes("playground-prod"));
+    check("hookless call is redacted", !sent.includes("project-prod") && /proj-[0-9a-f]{8}/.test(sent));
+    check("private IP in a hookless call is redacted", !sent.includes("172.20.1.5") && sent.includes("198.20.1.5"));
+    check("thinking text is redacted", !JSON.stringify(runtime.seen[0].context).includes("project-staging"));
+    check("the caller's context is not mutated", JSON.stringify(ctx).includes("project-prod"));
     check(
         "tool-call arguments are redacted",
-        !sent.includes("dc01-jump.corp") && !sent.includes("/lab/playground/x"),
+        !sent.includes("srv01-jump.corp") && !sent.includes("/lab/playground/x"),
     );
     check("thinkingSignature is left opaque", sent.includes("OPAQUE"));
 }
@@ -521,7 +521,7 @@ const chatContext = () => ({
     offRuntime.stream(null, chatContext(), {});
     check(
         "off mode forwards the context untouched",
-        JSON.stringify(offRuntime.seen[0].context).includes("playground-prod"),
+        JSON.stringify(offRuntime.seen[0].context).includes("project-prod"),
     );
 }
 
@@ -539,7 +539,7 @@ const chatContext = () => ({
         !/(?:org|proj|host|net)-(?:org|proj|host|net)-/.test(sent),
     );
     const distinct = [...new Set(surrogates)];
-    // playground (literal, twice), playground-prod, playground-staging, dc01-jump.corp
+    // playground (literal, twice), project-prod, project-staging, srv01-jump.corp
     check(
         "every distinct identifier got its own surrogate",
         distinct.length === 4 && distinct.some((s) => s.startsWith("host-")),
@@ -559,18 +559,22 @@ const chatContext = () => ({
 // Phase 2a — tolerant restore parity corpus
 // ===========================================================================
 
-// Every case is built from a surrogate that actually exists in matches.jsonl,
-// not from a fabricated one.
-const realMatches = loadMatches("/project/.pi/redaction/matches.jsonl");
-const PROJ = "proj-2a39a57f";
-const PROJ_REAL = "playground-prod";
-const HOST = "host-cb4b7fcf";
-const HOST_REAL = "dc01-jump.corp";
+// The corpus surrogates are minted here with the pinned test key, by the same
+// redactor the extension ships, so the suite needs no runtime matches.jsonl and
+// runs on a fresh clone or in CI.
+const mintCfg = makeCfg(["proj | project-prod", "host | srv01-jump.corp"].join("\n"));
+const PROJ_REAL = "project-prod";
+const HOST_REAL = "srv01-jump.corp";
+const minted = redactText(`${PROJ_REAL} ${HOST_REAL}`, mintCfg, "mint", newCtx(mintCfg), KEY);
+const PROJ = minted.hits.find((h) => h.real === PROJ_REAL)!.surrogate;
+const HOST = minted.hits.find((h) => h.real === HOST_REAL)!.surrogate;
 
 check(
-    "corpus surrogates come from matches.jsonl",
-    realMatches.get(PROJ) === PROJ_REAL && realMatches.get(HOST) === HOST_REAL,
-    `${realMatches.get(PROJ)} / ${realMatches.get(HOST)}`,
+    "corpus surrogates are minted deterministically by this build",
+    /^proj-[0-9a-f]{8}$/.test(PROJ) &&
+        /^host-[0-9a-f]{8}$/.test(HOST) &&
+        redactText(PROJ_REAL, mintCfg, "mint", newCtx(mintCfg), KEY).hits[0].surrogate === PROJ,
+    `${PROJ} / ${HOST}`,
 );
 
 const restoreMap = new Map<string, string>([
@@ -595,9 +599,9 @@ expectRestore("italic-unders", `_${PROJ}_`, `_${PROJ_REAL}_`);
 // 5 backticked
 expectRestore("backticked", `\`${PROJ}\``, `\`${PROJ_REAL}\``);
 // 6 uppercase (leading capitalization carried onto the real value)
-expectRestore("uppercase", "PROJ-2A39A57F", "Playground-prod");
+expectRestore("uppercase", PROJ.toUpperCase(), "Project-prod");
 // 7 mixed case
-expectRestore("mixed case", "Proj-2a39a57f", "Playground-prod");
+expectRestore("mixed case", PROJ[0].toUpperCase() + PROJ.slice(1), "Project-prod");
 // 8 trailing punctuation
 expectRestore("trailing dot", `${PROJ}.`, `${PROJ_REAL}.`);
 expectRestore("trailing semicolon", `${PROJ};`, `${PROJ_REAL};`);
@@ -635,7 +639,7 @@ expectRestore("adjacent tokens", `${PROJ} ${HOST}`, `${PROJ_REAL} ${HOST_REAL}`)
 
 // 13 idempotency on real text, and on already-restored text
 {
-    const real = "playground-prod and dc01-jump.corp are internal";
+    const real = "project-prod and srv01-jump.corp are internal";
     const onceRestore = restoreText(real, restoreMap);
     check("real text is untouched", onceRestore.restored === real && onceRestore.derived.length === 0);
 
@@ -645,8 +649,8 @@ expectRestore("adjacent tokens", `${PROJ} ${HOST}`, `${PROJ_REAL} ${HOST_REAL}`)
 }
 
 // Bonus: markup folded *inside* the token (model emphasis mid-token).
-expectRestore("noise inside token", "proj-`2a39a57f`", `${PROJ_REAL}\``);
-expectRestore("unicode hyphen inside token", "proj\u20112a39a57f", PROJ_REAL);
+expectRestore("noise inside token", `${PROJ.replace("-", "-`")}\``, `${PROJ_REAL}\``);
+expectRestore("unicode hyphen inside token", PROJ.replace("-", "\u2011"), PROJ_REAL);
 
 // ===========================================================================
 // Phase 2b — restore wiring (message_end / tool_call)
@@ -782,14 +786,14 @@ const wiringMap = new Map<string, string>([[PROJ, PROJ_REAL], [HOST, HOST_REAL]]
 // Phase 3b — M4 safety belt
 // ===========================================================================
 
-// The belt only touches /workspace and /project, so rewrite tests must live
-// inside that scope. mkdtemp keeps them unique; the directory is left behind
-// deliberately (it is scratch space under dev/).
-const M4_DIR = "/workspace/dev/m4-unit";
+// The belt rewrites only inside its roots. Production roots are /workspace and
+// /project; the tests inject a temp dir so the suite runs on any machine. One
+// check below asserts the production default still rejects /tmp.
+const M4_ROOT = mkdtempSync(join(tmpdir(), "redact-belt-"));
+const beltRoots = [M4_ROOT];
 
 function tmpFile(name: string, content: string | Buffer): string {
-    mkdirSync(M4_DIR, { recursive: true });
-    const dir = mkdtempSync(join(M4_DIR, "case-"));
+    const dir = mkdtempSync(join(M4_ROOT, "case-"));
     const file = join(dir, name);
     writeFileSync(file, content);
     return file;
@@ -806,6 +810,7 @@ function tmpFile(name: string, content: string | Buffer): string {
     const result = applySafetyBelt(file, wiringMap, {
         cwd: dir,
         log: (e) => entries.push(e),
+        roots: beltRoots,
     });
 
     const after = readFileSync(file, "utf8");
@@ -831,7 +836,11 @@ function tmpFile(name: string, content: string | Buffer): string {
     const dir = file.slice(0, file.lastIndexOf("/"));
     const entries: Array<Record<string, unknown>> = [];
 
-    const result = applySafetyBelt(file, wiringMap, { cwd: dir, log: (e) => entries.push(e) });
+    const result = applySafetyBelt(file, wiringMap, {
+        cwd: dir,
+        log: (e) => entries.push(e),
+        roots: beltRoots,
+    });
     const after = readFileSync(file, "utf8");
 
     check("belt rewrites all exact matches in one pass", result.rewrote === 3 && result.warned === 1);
@@ -855,6 +864,7 @@ function tmpFile(name: string, content: string | Buffer): string {
     const file = join(outsideDir, "outside.txt");
     writeFileSync(file, `${PROJ}\n`);
     const entries: Array<Record<string, unknown>> = [];
+    // No `roots` override: this asserts the production default rejects /tmp.
     const result = applySafetyBelt(file, wiringMap, { cwd: tmpdir(), log: (e) => entries.push(e) });
     check("belt skips files outside /workspace and /project", result.action === "skipped_outside_scope");
     check("belt leaves the out-of-scope file untouched", readFileSync(file, "utf8") === `${PROJ}\n`);
@@ -868,13 +878,21 @@ function tmpFile(name: string, content: string | Buffer): string {
 {
     const binary = tmpFile("blob.bin", Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, PROJ.charCodeAt(0)]));
     const entriesA: Array<Record<string, unknown>> = [];
-    const resultA = applySafetyBelt(binary, wiringMap, { cwd: dirname(binary), log: (e) => entriesA.push(e) });
+    const resultA = applySafetyBelt(binary, wiringMap, {
+        cwd: dirname(binary),
+        log: (e) => entriesA.push(e),
+        roots: beltRoots,
+    });
     check("belt skips binary files", resultA.action === "skipped_binary");
     check("belt leaves the binary untouched", readFileSync(binary).includes(0));
 
     const latin = tmpFile("latin1.txt", Buffer.concat([Buffer.from([0xff, 0xfe, 0x81]), Buffer.from(PROJ, "utf8")]));
     const entriesB: Array<Record<string, unknown>> = [];
-    const resultB = applySafetyBelt(latin, wiringMap, { cwd: dirname(latin), log: (e) => entriesB.push(e) });
+    const resultB = applySafetyBelt(latin, wiringMap, {
+        cwd: dirname(latin),
+        log: (e) => entriesB.push(e),
+        roots: beltRoots,
+    });
     check("belt skips non-UTF-8 files", resultB.action === "skipped_non_utf8");
     check("belt leaves the non-UTF-8 file untouched", readFileSync(latin).length === 3 + PROJ.length);
 }

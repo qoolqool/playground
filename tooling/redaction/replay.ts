@@ -249,8 +249,14 @@ console.log(
 cfg.warnings.forEach((w) => console.log(`warn  ${w}`));
 if (required.length > 0) console.log(`required terms: ${required.join(", ")}`);
 
-const targets = files.length > 0 ? files : ["/workspace/dev/verify/payload.json"];
-for (const file of targets) replay(file, cfg, key);
+if (files.length === 0) {
+    console.error(
+        "usage: node tooling/redaction/replay.ts <fixture…> [--scope <path>] [--require <term>]",
+    );
+    console.error("       fixtures: captured provider payloads, Context objects, or {source:\"hookless\"} dumps");
+    process.exit(2);
+}
+for (const file of files) replay(file, cfg, key);
 
 console.log(failures === 0 ? "\nPASS" : `\nFAIL (${failures} problem(s))`);
 process.exit(failures === 0 ? 0 : 1);

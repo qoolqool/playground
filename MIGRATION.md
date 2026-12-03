@@ -383,3 +383,9 @@ Upstream issue pending: `/bug` should pass `onPayload` through its summarization
 - End-to-end verification: one `on`-mode session across four turns (KB lookup, file
   edit, skill use, truncated write) with wire dumps, on-disk files, transcript,
   router log and safety-belt log all asserted.
+- Publishability pass before the first public push: the unit suite no longer reads
+  `.pi/redaction/matches.jsonl` (corpus surrogates are minted in-test with a pinned
+  key) and the safety-belt tests inject a temp root, so `node tooling/redaction/test.ts`
+  runs on a fresh clone; fixture identifiers were swapped for neutral examples
+  (`project-prod`, `srv01-jump.corp`, `example.local`, `172.20.1.x`); `dev/` is
+  gitignored; `replay.ts` prints usage instead of reading a machine-specific fixture.

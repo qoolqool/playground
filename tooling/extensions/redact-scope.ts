@@ -1188,10 +1188,8 @@ export interface BeltResult {
 
 const BELT_ROOTS = ["/workspace", "/project"];
 
-function withinScope(realPath: string): boolean {
-    return BELT_ROOTS.some(
-        (root) => realPath === root || realPath.startsWith(`${root}/`),
-    );
+function withinScope(realPath: string, roots: string[] = BELT_ROOTS): boolean {
+    return roots.some((root) => realPath === root || realPath.startsWith(`${root}/`));
 }
 
 /**
@@ -1205,9 +1203,12 @@ export function applySafetyBelt(
         cwd: string;
         log: (entry: Record<string, unknown>) => void;
         allow?: ScopeEntry[];
+        /** Rewritable roots. Production always uses the default (/workspace,
+         *  /project); tests inject a temp dir so the suite runs anywhere. */
+        roots?: string[];
     },
 ): BeltResult {
-    const { cwd, log, allow = [] } = options;
+    const { cwd, log, allow = [], roots = BELT_ROOTS } = options;
     const resolved = isAbsolute(rawPath) ? rawPath : resolve(cwd, rawPath);
     const record = (
         action: BeltAction,
@@ -1238,7 +1239,7 @@ export function applySafetyBelt(
         return record("skipped_missing");
     }
 
-    const inScope = withinScope(realPath);
+    const inScope = withinScope(realPath, roots);
 
     if (buffer.includes(0)) {
         return record("skipped_binary", { path: realPath });

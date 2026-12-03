@@ -49,7 +49,7 @@ table.
 
 `prefix = org | proj | host | net`, then `HMAC-SHA256(key, …)` truncated to **8 hex**
 (collisions widen per category). Literals hash `category ␀ term`; regex matches hash
-the matched substring, so `playground-prod` and `playground-dev` differ but stay
+the matched substring, so `project-prod` and `project-dev` differ but stay
 stable. Deterministic output keeps the prompt prefix byte-stable, so provider prompt
 caching still works, and makes redaction idempotent.
 

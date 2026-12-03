@@ -87,7 +87,7 @@ container plumbing the model needs.
 
 Use it when you need the literal text of something the matcher would otherwise catch.
 In particular: **in `on` mode you cannot write the literal text of a known
-surrogate.** If you need `proj-2a39a57f` verbatim (for example, to document the
+surrogate.** If you need `proj-4f2c91a0` verbatim (for example, to document the
 redaction system), add it to `allow.txt` for the duration. The allowlist overrides
 both `tool_call` restore and the safety belt.
 
@@ -101,11 +101,11 @@ silent degradation mode for no benefit.
 
 Tolerance: case folding (a capitalized surrogate carries its capitalization onto the
 real value), markup folded *inside* the token (`` proj-`2a39a57f ``), typographic
-hyphens, trailing punctuation. Matching stays boundary-anchored, so `xproj-2a39a57f`
+hyphens, trailing punctuation. Matching stays boundary-anchored, so `xproj-4f2c91a0`
 is not a token.
 
 Restoration never guesses. A span shaped like a surrogate but absent from the map —
-truncated (`proj-2a39`), prefix-only (`proj-`), or hex from a lost key — comes back in
+truncated (`proj-4f2c`), prefix-only (`proj-`), or hex from a lost key — comes back in
 `derived` for the caller to warn about.
 
 Wiring:
