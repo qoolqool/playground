@@ -119,10 +119,44 @@ a string that only the regex under test catches.
 - `PI_REDACT_SCOPE`, `PI_REDACT_ALLOW`, `PI_REDACT_MATCHES`, `PI_REDACT_KEYFILE`
   — path overrides.
 
+## Restore
+
+`restoreText(text, map)` returns `{ restored, derived }`. It is an in-process
+TypeScript port of anonproxy's tolerant restorer, **not** a dependency and not a
+helper process.
+
+Why a port rather than reuse or a sidecar:
+
+- Anonproxy's restorer is Python; the hook is TypeScript. A persistent Python
+  helper would put a second process on the `message_end` / `tool_call` hot path,
+  where a crash or a slow start degrades silently.
+- The surrogate vocabulary is bounded — `{org|proj|host|net}-<8+ hex>`, all
+  present in `matches.jsonl` or recomputable from the literal scope. Tolerant
+  matching is therefore normalize-then-lookup, not fuzzy matching, and ~120
+  lines reproduce it.
+- Anonproxy is not added as a dependency; the behaviour was reimplemented
+  against a parity corpus built from real surrogates.
+
+What tolerance means here: case folding (a capitalized surrogate carries its
+capitalization onto the real value), markdown noise folded *inside* the token
+(`` proj-`2a39a57f ``), typographic hyphens as the separator or inside it, and
+trailing punctuation. Matching is still boundary-anchored, so `xproj-2a39a57f`
+is not a token.
+
+Restoration never guesses. A span shaped like a surrogate but absent from the
+map — truncated (`proj-2a39`), prefix-only (`proj-`), or hex from a lost key —
+comes back in `derived` for the caller to warn about. Substituting a guess is
+how a file gets silently corrupted.
+
+Known noise: a bare prefix followed by whitespace or punctuation (`proj-`,
+`net-`) is reported as derived. Only a warning; it cannot corrupt anything, and
+the alternative — not detecting prefix-only spans — would miss a real truncation
+class.
+
 ## Known gaps
 
 - Streaming restore: the TUI briefly shows surrogates for a message that
   contains one, because in-hook streaming restore is not possible (pi's
   `message_update` is notification-only). Accepted for v1.
-- Restore is Phase 2 and not implemented yet: the current extension redacts
-  outbound text only.
+- Restore is not wired into `message_end` / `tool_call` yet: the extension
+  redacts outbound text only. Phase 2b.

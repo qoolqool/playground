@@ -1160,6 +1160,129 @@ export function wrapBootLine(mode: Mode, count: number): string {
     return `runtime wrap: ${count} methods wrapped, ${effect} (mode=${mode})`;
 }
 
+// --- tolerant restore (Phase 2a) ------------------------------------------
+//
+// Surrogates are a bounded vocabulary: `{org|proj|host|net}-<8+ hex>`, all
+// either persisted in matches.jsonl or recomputable from the literal scope.
+// That makes "tolerant" restoration a normalization problem, not a fuzzy one:
+// strip the markup a model may fold into the token, fold case, look the result
+// up, and rewrite the span. No Python helper, no library import — a helper
+// process on the message_end / tool_call hot path would add a silent
+// degradation mode for no benefit.
+//
+// Restoration deliberately does NOT guess. A span that looks like a surrogate
+// but is not in the map (truncated, prefix-only, hex from a lost key) is
+// returned in `derived` so the caller can warn; substituting a guess is how a
+// file gets silently corrupted.
+
+// The separator itself may come back as a typographic hyphen: models rewrite
+// `-` as U+2010..U+2015 / U+2212 often enough to matter.
+const RESTORE_PREFIX = /(?:org|proj|host|net)[-\u2010-\u2015\u2212]/gi;
+
+/** Markup that may be folded *inside* a token: emphasis, code, typographic
+ *  hyphens, zero-width joiners. Whitespace is deliberately excluded — a token
+ *  split across lines is not reassembled, and pretending otherwise would let
+ *  the scanner swallow unrelated words. */
+const TOKEN_NOISE = new Set<string>([
+    "`",
+    "*",
+    "_",
+    "~",
+    "\u00ad", // soft hyphen
+    "\u200b", // zero-width space
+    "\u200c",
+    "\u200d",
+    "\ufeff",
+    "\u2010",
+    "\u2011",
+    "\u2012",
+    "\u2013",
+    "\u2014",
+    "\u2015",
+    "\u2212",
+]);
+
+/** Characters that bind a token to its neighbours. Underscore is excluded here
+ *  (unlike the matcher) because `_proj-…_` is emphasis in model output. */
+const RESTORE_BINDING = /[A-Za-z0-9]/;
+
+function isHex(ch: string | undefined): boolean {
+    return ch !== undefined && /[0-9a-fA-F]/.test(ch);
+}
+
+export interface RestoreResult {
+    restored: string;
+    /** surrogate-shaped spans with no mapping; the caller warns, never guesses */
+    derived: string[];
+}
+
+export function restoreText(text: string, map: Map<string, string>): RestoreResult {
+    if (!text) return { restored: text, derived: [] };
+
+    const derived: string[] = [];
+    let out = "";
+    let cursor = 0;
+
+    RESTORE_PREFIX.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = RESTORE_PREFIX.exec(text)) !== null) {
+        const start = match.index;
+        const prefix = match[0].slice(0, -1); // without the dash
+
+        // Left boundary: `xproj-…` is part of a longer identifier, not a token.
+        if (start > 0 && RESTORE_BINDING.test(text[start - 1])) continue;
+
+        // Consume hex, tolerating markup noise between hex groups.
+        let i = start + match[0].length;
+        let hex = "";
+        while (i < text.length) {
+            const ch = text[i];
+            if (isHex(ch)) {
+                hex += ch;
+                i += 1;
+                continue;
+            }
+            if (TOKEN_NOISE.has(ch) && isHex(text[i + 1])) {
+                i += 1;
+                continue;
+            }
+            break;
+        }
+
+        // Right boundary: `proj-2a39a57fzz` continues into a word.
+        if (i < text.length && RESTORE_BINDING.test(text[i])) continue;
+
+        const raw = text.slice(start, i);
+        const real = map.get(`${prefix.toLowerCase()}-${hex.toLowerCase()}`);
+
+        if (real !== undefined && hex.length >= 8) {
+            // Preserve a capitalized leading letter from the surrogate.
+            const value = /^[A-Z]$/.test(prefix.charAt(0))
+                ? real.charAt(0).toUpperCase() + real.slice(1)
+                : real;
+            out += text.slice(cursor, start) + value;
+            cursor = i;
+            continue;
+        }
+
+        derived.push(raw);
+    }
+
+    out += text.slice(cursor);
+    return { restored: out, derived };
+}
+
+/** Convenience: restore and report derived spans through a callback. */
+export function restoreWithWarnings(
+    text: string,
+    map: Map<string, string>,
+    onDerived: (span: string) => void,
+): string {
+    const { restored, derived } = restoreText(text, map);
+    derived.forEach(onDerived);
+    return restored;
+}
+
 // --- extension ------------------------------------------------------------
 
 function warn(message: string): void {

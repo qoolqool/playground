@@ -21,9 +21,11 @@ import {
     loadConfig,
     newCtx,
     parseEntries,
+    loadMatches,
     persistMatches,
     RUNTIME_METHODS,
     redactText,
+    restoreText,
     surrogateToIp,
     wrapBootLine,
     type Cfg,
@@ -540,6 +542,99 @@ const chatContext = () => ({
     check("boot line is honest in off mode", wrapBootLine("off", 4).includes("not redacted"));
     check("runtime method list matches the four terminal methods", RUNTIME_METHODS.join(",") === "stream,streamSimple,classify,generateImages");
 }
+
+// ===========================================================================
+// Phase 2a — tolerant restore parity corpus
+// ===========================================================================
+
+// Every case is built from a surrogate that actually exists in matches.jsonl,
+// not from a fabricated one.
+const realMatches = loadMatches("/project/.pi/redaction/matches.jsonl");
+const PROJ = "proj-2a39a57f";
+const PROJ_REAL = "playground-prod";
+const HOST = "host-cb4b7fcf";
+const HOST_REAL = "dc01-jump.corp";
+
+check(
+    "corpus surrogates come from matches.jsonl",
+    realMatches.get(PROJ) === PROJ_REAL && realMatches.get(HOST) === HOST_REAL,
+    `${realMatches.get(PROJ)} / ${realMatches.get(HOST)}`,
+);
+
+const restoreMap = new Map<string, string>([
+    [PROJ, PROJ_REAL],
+    [HOST, HOST_REAL],
+]);
+
+function expectRestore(name: string, input: string, expected: string): void {
+    const { restored, derived } = restoreText(input, restoreMap);
+    check(`${name}: ${JSON.stringify(input)}`, restored === expected && derived.length === 0,
+        `got ${JSON.stringify(restored)} derived=${JSON.stringify(derived)}`);
+}
+
+// 1 verbatim
+expectRestore("verbatim", PROJ, PROJ_REAL);
+// 2 bold
+expectRestore("bold", `**${PROJ}**`, `**${PROJ_REAL}**`);
+// 3 italic-star
+expectRestore("italic-star", `*${PROJ}*`, `*${PROJ_REAL}*`);
+// 4 italic-underscore
+expectRestore("italic-unders", `_${PROJ}_`, `_${PROJ_REAL}_`);
+// 5 backticked
+expectRestore("backticked", `\`${PROJ}\``, `\`${PROJ_REAL}\``);
+// 6 uppercase (leading capitalization carried onto the real value)
+expectRestore("uppercase", "PROJ-2A39A57F", "Playground-prod");
+// 7 mixed case
+expectRestore("mixed case", "Proj-2a39a57f", "Playground-prod");
+// 8 trailing punctuation
+expectRestore("trailing dot", `${PROJ}.`, `${PROJ_REAL}.`);
+expectRestore("trailing semicolon", `${PROJ};`, `${PROJ_REAL};`);
+expectRestore("trailing paren", `(${PROJ})`, `(${PROJ_REAL})`);
+
+// 9 mid-word must not match
+{
+    const { restored, derived } = restoreText(`x${PROJ}`, restoreMap);
+    check("mid-word does not match", restored === `x${PROJ}` && derived.length === 0,
+        `${JSON.stringify(restored)} derived=${JSON.stringify(derived)}`);
+}
+
+// 10 truncated -> derived, never restored
+{
+    const { restored, derived } = restoreText("proj-2a39", restoreMap);
+    check(
+        "truncated surrogate is reported, not restored",
+        restored === "proj-2a39" && derived.length === 1 && derived[0] === "proj-2a39",
+        `${JSON.stringify(restored)} derived=${JSON.stringify(derived)}`,
+    );
+}
+
+// 11 prefix-only -> derived
+{
+    const { restored, derived } = restoreText("proj-", restoreMap);
+    check(
+        "prefix-only surrogate is reported, not restored",
+        restored === "proj-" && derived.length === 1 && derived[0] === "proj-",
+        `${JSON.stringify(restored)} derived=${JSON.stringify(derived)}`,
+    );
+}
+
+// 12 adjacent tokens both restore
+expectRestore("adjacent tokens", `${PROJ} ${HOST}`, `${PROJ_REAL} ${HOST_REAL}`);
+
+// 13 idempotency on real text, and on already-restored text
+{
+    const real = "playground-prod and dc01-jump.corp are internal";
+    const onceRestore = restoreText(real, restoreMap);
+    check("real text is untouched", onceRestore.restored === real && onceRestore.derived.length === 0);
+
+    const once = restoreText(`${PROJ} and ${HOST}`, restoreMap).restored;
+    const twice = restoreText(once, restoreMap).restored;
+    check("restore is idempotent", once === twice, `${JSON.stringify(once)} vs ${JSON.stringify(twice)}`);
+}
+
+// Bonus: markup folded *inside* the token (model emphasis mid-token).
+expectRestore("noise inside token", "proj-`2a39a57f`", `${PROJ_REAL}\``);
+expectRestore("unicode hyphen inside token", "proj\u20112a39a57f", PROJ_REAL);
 
 console.log(`\n(final) ${checks} checks, ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);
