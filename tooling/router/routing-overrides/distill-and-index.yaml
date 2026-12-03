@@ -1,0 +1,6 @@
+tier: write
+intents:
+  - "distill this session into knowledge base entries"
+  - "save what we learned as a decision record"
+  - "write a handoff for the next session"
+  - "summarize this conversation into durable notes"

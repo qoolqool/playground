@@ -1,0 +1,6 @@
+tier: write
+intents:
+  - "create a Jira issue for this bug"
+  - "search Confluence for the runbook"
+  - "update the ticket status in the current sprint"
+  - "link this pull request to the Jira story"

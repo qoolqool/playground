@@ -29,17 +29,34 @@ RUN set -eux; \
     rm -rf /tmp/node.tar.gz; \
     node --version; npm --version
 
-# Fetch better-sqlite3 (the exact version pi-hermes-memory uses) WITHOUT
-# running its install script. npm 12 blocks install scripts by default, and
-# --build-from-source is no longer a supported flag, so we compile explicitly
-# below with node-gyp (which already works in the container's live fix).
+# Fetch better-sqlite3 (pinned to match pi-hermes-memory's better-sqlite3
+# requirement; the guard below fails the build if the native addon's API drifts)
+# WITHOUT running its install script. npm 12 blocks install scripts by default,
+# and --build-from-source is no longer a supported flag, so we compile
+# explicitly below with node-gyp (which already works in the container's live fix).
+#
+# Version note: pi-hermes-memory@0.11.0 requires better-sqlite3 ^13.0.3, whose
+# lib/database.js calls addon.initialize(). A 12.x addon exports only
+# setErrorConstructor and throws "addon.initialize is not a function" on every
+# database open, which silently disables memory, session search and live indexing.
 RUN mkdir -p /build && cd /build && \
     npm init -y >/dev/null && \
-    npm install --ignore-scripts better-sqlite3@12.11.1 && \
+    npm install --ignore-scripts better-sqlite3@13.2.0 && \
     cd node_modules/better-sqlite3 && \
     npx --yes node-gyp rebuild --release && \
-    node -e "require(process.cwd()); console.log('better-sqlite3 compiled OK')" && \
-    ls -la build/Release/better_sqlite3.node
+    echo "=== all .node files (diagnostic) ===" && \
+    find . -name '*.node' -exec ls -la {} \; && \
+    echo "=== resolve loaded binding via require.cache ===" && \
+    NODE_BIN="$(node -e " \
+      const Database = require(process.cwd()); \
+      new Database(':memory:').close(); \
+      const nodes = Object.keys(require.cache).filter(p => p.endsWith('.node')); \
+      if (nodes.length === 0) { console.error('no .node in require.cache'); process.exit(1); } \
+      process.stdout.write(nodes[0]);")" && \
+    echo "loaded binding: $NODE_BIN" && \
+    test -n "$NODE_BIN" && \
+    cp "$NODE_BIN" /build/better_sqlite3.node && \
+    echo "copied $(stat -c %s /build/better_sqlite3.node) bytes"
 
 # =============================================================
 # FINAL (RUNTIME) STAGE — no C/C++ toolchain, stays lightweight
@@ -118,22 +135,6 @@ RUN set -eux; \
 # Global npm tools
 RUN npm install -g typescript pnpm pptxgenjs@^4.0.1 && npm cache clean --force
 
-
-# --- OLLAMA (standalone binary, no models) ----------------------------
-RUN set -eux; \
-    ARCH="$(uname -m)"; \
-    case "$ARCH" in \
-      x86_64)  GOARCH="amd64" ;; \
-      aarch64|arm64) GOARCH="arm64" ;; \
-      *) echo "Unsupported arch: $ARCH"; exit 1 ;; \
-    esac; \
-    curl -fsSL "https://github.com/ollama/ollama/releases/latest/download/ollama-linux-${GOARCH}.tar.zst" \
-      -o /tmp/ollama.tar.zst; \
-    zstd -d < /tmp/ollama.tar.zst | tar -xf - -C /tmp; \
-    mv /tmp/bin/ollama /usr/local/bin/ollama; \
-    chmod +x /usr/local/bin/ollama; \
-    rm -rf /tmp/ollama.tar.zst /tmp/bin /tmp/lib; \
-    ollama --version
 
 # --- NEOVIM + STARSHIP ------------------------------------------------
 RUN set -eux; \
@@ -267,19 +268,45 @@ RUN echo "cachebust: $CACHEBUST" && \
     ls -1 /home/tool/.pi/agent/skills
 
 # Install pi-hermes-memory (persistent memory + session search + secret scanning)
-RUN pi install npm:pi-hermes-memory || true
+# Version pinned: extension updates are an explicit rebuild operation (see
+# MIGRATION.md), so this package cannot float past the better-sqlite3 native
+# addon compiled above and re-introduce the addon.initialize() mismatch.
+RUN pi install npm:pi-hermes-memory@0.11.0 || true
 
-# Install @ollama/pi-web-search (web search tool). Kept in the Dockerfile so it
-# is pinned at build time and survives `bootstrap -f` (previously only added at
-# runtime, so it vanished on every rebuild).
-RUN pi install npm:@ollama/pi-web-search || true
+# Install pi-web-search-lite (MIT) for the web_search / web_fetch tools. Kept in
+# the Dockerfile so it is pinned at build time and survives `bootstrap -f`.
+# Config: ~/.pi/agent/pi-web-search-lite/config.json. The search key comes from
+# TAVILY_API_KEY (or another provider's env var); fetch works without one.
+RUN pi install npm:pi-web-search-lite || true
 
 # Inject the toolchain-built better-sqlite3 native addon (compiled in the
 # builder stage against Node ABI v137). Runtime has no compiler, so this
 # binary is required for session search / persistent memory to work.
 COPY --from=better-sqlite3-builder --chown=tool:tool \
-    /build/node_modules/better-sqlite3/build/Release/better_sqlite3.node \
+    /build/better_sqlite3.node \
     /home/tool/.pi/agent/npm/node_modules/better-sqlite3/build/Release/better_sqlite3.node
+
+# --- Runtime guard: the addon npm RESOLVED must be the one we shipped --------
+# The builder-stage guard validates the addon we compiled. It cannot see what
+# `pi install` resolved for pi-hermes-memory's ^13.0.3 range, and that gap is
+# the same class of assumption as the stale "exact version" comment that let
+# the original 12.11.1/13.x drift ship. Assert the hoisted, resolved package at
+# the path the COPY above targets, so a re-resolution or a future 13.x cannot
+# produce an image whose addon lacks addon.initialize(). Runs after the COPY on
+# purpose: before it, the npm-installed addon is what would be tested.
+RUN node -e ' \
+    try { \
+      const p = "/home/tool/.pi/agent/npm/node_modules/better-sqlite3"; \
+      const Database = require(p); \
+      new Database(":memory:").close(); \
+      const { version } = require(p + "/package.json"); \
+      console.log("resolved better-sqlite3 " + version + " has addon.initialize"); \
+    } catch (e) { \
+      console.error("ABI mismatch: " + e.message); \
+      console.error(e.stack); \
+      process.exit(1); \
+    }'
+
 
 # Install subagent extension and agent definitions
 COPY --chown=tool:tool extensions/logging.ts /home/tool/.pi/agent/extensions/logging.ts
@@ -290,16 +317,18 @@ COPY --chown=tool:tool extensions/agents/ /home/tool/.pi/agent/agents/
 RUN mkdir -p /home/tool/.pi/agent
 COPY --chown=tool:tool config/agents.md /home/tool/.pi/agent/AGENTS.md
 
-# --- RESUME-HANDOFF EXTENSION -------------------------------------------
-COPY --chown=tool:tool extensions/resume-handoff.ts /home/tool/.pi/agent/extensions/resume-handoff.ts
+# --- RESUME-HANDOFF EXTENSION (removed) --------------------------------
+# Nothing to deploy. The extension was retired; see MIGRATION.md,
+# "resume-handoff extension removed". entrypoint-wrapper.sh also prunes a
+# leftover copy from the volume-mounted .pi/ trees at boot.
 
 # --- ATLASSIAN CLI SCRIPT ------------------------------------------------
 COPY --chown=tool:tool scripts/atlassian-cli.py scripts/atlassian-cli.py
 
 # --- KNOWLEDGEBASE VECTOR SEARCH + CENTRAL KB CLI --------------------------------
-# Central KB CLI only. Local vector DB removed in favor of graphify/Ollama.
-# kb-cli.py is bundled inside skill-marketplace submodule.
-# Embeddings: Central KB embed-server HTTP sidecar or Ollama bge-small:latest fallback.
+# Central KB CLI only. kb-cli.py is bundled inside the skill-marketplace
+# submodule. Embeddings: Central KB embed-server HTTP sidecar (bge-small,
+# 384-dim, port 9001).
 
 # Install kb CLI (Central Knowledge Base)
 COPY --chown=tool:tool skills/install-kb-cli/ /tmp/kb-skill/
@@ -316,9 +345,6 @@ RUN rm -rf /tmp/* /home/tool/.npm /home/tool/.cache/node /home/tool/.cache/pip 2
     apt-get autoremove -y --purge && rm -rf /var/lib/apt/lists/*
 
 USER tool
-
-# Ollama (standalone binary — used for LLM inference and embeddings)
-ENV OLLAMA_HOME=/home/tool/.ollama
 
 WORKDIR /project
 

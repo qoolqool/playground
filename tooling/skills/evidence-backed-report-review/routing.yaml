@@ -1,0 +1,6 @@
+tier: write
+intents:
+  - "check my report's claims against the evidence"
+  - "audit a whitepaper for unsupported statements"
+  - "are these benchmark numbers traceable"
+  - "review an ADR that rests on an evidence register"

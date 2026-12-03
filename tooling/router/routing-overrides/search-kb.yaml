@@ -1,0 +1,6 @@
+tier: read-only
+intents:
+  - "what did we decide about this before"
+  - "search the knowledge base for prior work"
+  - "find troubleshooting notes from past sessions"
+  - "look up related decisions and patterns"

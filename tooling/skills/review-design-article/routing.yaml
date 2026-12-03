@@ -1,0 +1,6 @@
+tier: write
+intents:
+  - "someone reviewed my article, help me triage the comments"
+  - "verify the claims in this published doc against the code"
+  - "should I accept this reviewer's suggestion"
+  - "vet this article before I republish it"

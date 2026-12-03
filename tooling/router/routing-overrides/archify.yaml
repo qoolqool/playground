@@ -1,0 +1,7 @@
+tier: write
+intents:
+  - "draw an architecture diagram"
+  - "make a sequence diagram of this flow"
+  - "visualize the data model as an ERD"
+  - "create an interactive diagram page"
+  - "export the diagram as SVG"

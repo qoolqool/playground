@@ -1,0 +1,6 @@
+tier: write
+intents:
+  - "benchmark two versions and compare them"
+  - "measure throughput and latency under load"
+  - "is this performance difference statistically real"
+  - "design an A/B test for a protocol change"

@@ -1,0 +1,50 @@
+{"id": "s01", "prompt": "open a Jira ticket for the flaky deploy and put it in the current sprint", "expected": ["atlassian"], "kind": "single"}
+{"id": "s02", "prompt": "search Confluence for our incident runbook", "expected": ["atlassian"], "kind": "single"}
+{"id": "s03", "prompt": "build this microservice stack end to end with design, plan, gates and hardening", "expected": ["add-audit-driven-delivery"], "kind": "single"}
+{"id": "s04", "prompt": "I need a delivery pipeline for a new Docker Compose service with mandatory review gates", "expected": ["add-audit-driven-delivery"], "kind": "single"}
+{"id": "s05", "prompt": "compare these two protocols and tell me if the difference is real", "expected": ["benchmark-test"], "kind": "single"}
+{"id": "s06", "prompt": "design a benchmark for my API and report the throughput", "expected": ["benchmark-test"], "kind": "single"}
+{"id": "s07", "prompt": "save this root cause discovery before it gets lost", "expected": ["capture-aha-moment"], "kind": "single"}
+{"id": "s08", "prompt": "review this pull request for correctness and security", "expected": ["code-reviewer"], "kind": "single"}
+{"id": "s09", "prompt": "check the diff before I merge", "expected": ["code-reviewer"], "kind": "single"}
+{"id": "s10", "prompt": "help me plan headcount and vendor contracts for next quarter", "expected": ["coo-advisor"], "kind": "single"}
+{"id": "s11", "prompt": "design a prototype whose results will survive a hostile review", "expected": ["design-evidence-backed-prototype"], "kind": "single"}
+{"id": "s12", "prompt": "how do I structure an evaluation of a new transport protocol", "expected": ["design-evidence-backed-prototype"], "kind": "single"}
+{"id": "s13", "prompt": "the reviewer flagged twelve blocking issues in my design doc, help me work through them", "expected": ["design-review-hardening"], "kind": "single"}
+{"id": "s14", "prompt": "distill what we learned in this session into the knowledge base", "expected": ["distill-and-index"], "kind": "single"}
+{"id": "s15", "prompt": "extract the tables from this xlsx and show me page 3 of the pdf", "expected": ["docparse"], "kind": "single"}
+{"id": "s16", "prompt": "turn the prototype into a design science research paper with proper citations", "expected": ["dsr-academic-writer"], "kind": "single"}
+{"id": "s17", "prompt": "check every claim in my whitepaper against the evidence register", "expected": ["evidence-backed-report-review"], "kind": "single"}
+{"id": "s18", "prompt": "write a step by step guide for onboarding a new developer", "expected": ["howto"], "kind": "single"}
+{"id": "s19", "prompt": "make this paragraph sound less like a robot wrote it", "expected": ["humanizer"], "kind": "single"}
+{"id": "s20", "prompt": "remove the AI tells from my blog post", "expected": ["humanizer"], "kind": "single"}
+{"id": "s21", "prompt": "push my local knowledge base entries to the shared server", "expected": ["kb"], "kind": "single"}
+{"id": "s22", "prompt": "pull the latest decisions from the central knowledge base", "expected": ["kb"], "kind": "single"}
+{"id": "s23", "prompt": "find which design documents are missing and link the set together", "expected": ["link-design-docs"], "kind": "single"}
+{"id": "s24", "prompt": "parse this 900 page pdf into markdown without blowing up my context", "expected": ["parse-huge-pdfs-chapter-by-chapter"], "kind": "single"}
+{"id": "s25", "prompt": "turn this report into a slide deck", "expected": ["ppt-master"], "kind": "single"}
+{"id": "s26", "prompt": "make me a presentation from these notes", "expected": ["ppt-master"], "kind": "single"}
+{"id": "s27", "prompt": "we are starting a new project, what checks should we run before coding", "expected": ["quality-gates"], "kind": "single"}
+{"id": "s28", "prompt": "write an incident report for the executive team", "expected": ["report-writing-for-ceo"], "kind": "single"}
+{"id": "s29", "prompt": "someone sent me review comments on my article, help me judge which ones to accept", "expected": ["review-design-article"], "kind": "single"}
+{"id": "s30", "prompt": "what did we decide about the socket isolation last month", "expected": ["search-kb"], "kind": "single"}
+{"id": "s31", "prompt": "look up past troubleshooting notes for connection refused", "expected": ["search-kb"], "kind": "single"}
+{"id": "s32", "prompt": "make a six frame storyboard showing the user journey", "expected": ["storyboard"], "kind": "single"}
+{"id": "s33", "prompt": "should we enter this market or focus on the current product", "expected": ["strategy-advisor"], "kind": "single"}
+{"id": "s34", "prompt": "I have been going in circles debugging this, the evidence contradicts itself", "expected": ["systematic-troubleshooting"], "kind": "single"}
+{"id": "s35", "prompt": "review my architecture and tell me if the tradeoffs make sense", "expected": ["technical-advisory"], "kind": "single"}
+{"id": "s36", "prompt": "add an end to end test that runs against the real docker compose stack, no mocks", "expected": ["wired-live-e2e-template"], "kind": "single"}
+{"id": "s37", "prompt": "my design doc reads like a changelog, rewrite it as a real design doc", "expected": ["write-forward-design-doc"], "kind": "single"}
+{"id": "s38", "prompt": "write docs for the prototype that make sense to someone who cannot see the source", "expected": ["write-public-prototype-docs"], "kind": "single"}
+{"id": "s39", "prompt": "draw a sequence diagram of this request flow as an interactive page", "expected": ["archify"], "kind": "single"}
+{"id": "s40", "prompt": "answer in caveman mode, fewer tokens", "expected": ["caveman"], "kind": "single"}
+{"id": "m01", "prompt": "review this PR, then update the Confluence page with the findings", "expected": ["code-reviewer", "atlassian"], "kind": "multi"}
+{"id": "m02", "prompt": "search the knowledge base for prior decisions, then write a design doc for the new service", "expected": ["search-kb", "write-forward-design-doc"], "kind": "multi"}
+{"id": "m03", "prompt": "benchmark the two builds and write an executive summary of the result", "expected": ["benchmark-test", "report-writing-for-ceo"], "kind": "multi"}
+{"id": "m04", "prompt": "turn the design doc into slides and make the text less AI-sounding", "expected": ["ppt-master", "humanizer"], "kind": "multi"}
+{"id": "m05", "prompt": "parse the 400 page PDF and pull the tables into a summary", "expected": ["parse-huge-pdfs-chapter-by-chapter", "docparse"], "kind": "multi"}
+{"id": "m06", "prompt": "harden this design doc against the reviewer, then link it with the rest of the set", "expected": ["design-review-hardening", "link-design-docs"], "kind": "multi"}
+{"id": "m07", "prompt": "build the service end to end and add a live end-to-end test against compose", "expected": ["add-audit-driven-delivery", "wired-live-e2e-template"], "kind": "multi"}
+{"id": "m08", "prompt": "capture this insight in the knowledge base and publish the prototype docs", "expected": ["capture-aha-moment", "distill-and-index", "write-public-prototype-docs"], "kind": "multi"}
+{"id": "m09", "prompt": "check the paper's claims against the evidence and fix the AI-sounding prose", "expected": ["evidence-backed-report-review", "humanizer"], "kind": "multi"}
+{"id": "m10", "prompt": "draw the architecture diagram for the docs and write a how-to for deploying it", "expected": ["archify", "howto"], "kind": "multi"}

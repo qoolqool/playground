@@ -53,7 +53,6 @@ if [ -d "$MARKETPLACE_SKILLS" ]; then
 fi
 
 SCRIPT_SYMLINKS=(
-  "search-kb-memory.py:../obs/search_wrapper.py"
   "load-kb-to-memory.py:../skills/distill-and-index/load-kb-to-memory.py"
 )
 for entry in "${SCRIPT_SYMLINKS[@]}"; do
@@ -136,12 +135,28 @@ cleanup_circular_symlinks "$SKILLS_SRC"
 # When --project is used, /workspace points to a different directory than /project.
 # Pi discovers skills from .pi/skills/ in cwd (/workspace), so we bridge them
 # so Pi always finds the skills from /project regardless of which project is mounted.
-# When no --project is used, /workspace and /project are the same directory,
-# so the symlink would be circular — skip in that case.
-if [ "$(readlink -f /workspace 2>/dev/null || echo /workspace)" != "$(readlink -f /project 2>/dev/null || echo /project)" ]; then
+#
+# The comparison uses device:inode, not path strings. /workspace and /project can be
+# two bind mounts of the SAME directory, in which case readlink -f yields two
+# distinct strings ("/workspace" vs "/project") for one and the same tree. The old
+# string compare then took the branch below, rm -rf'd the real skills directory and
+# replaced it with a self-referential symlink. dev:inode is identical for both
+# mounts, so that case is now detected and skipped.
+#
+# Fails closed: if either path cannot be inspected, the bridge is skipped rather
+# than risk deleting a live tree.
+paths_are_distinct() {
+  local a b
+  a=$(stat -Lc '%d:%i' "$1" 2>/dev/null) || return 1
+  b=$(stat -Lc '%d:%i' "$2" 2>/dev/null) || return 1
+  [ -n "$a" ] && [ -n "$b" ] || return 1
+  [ "$a" != "$b" ]
+}
+
+if paths_are_distinct /workspace /project; then
   mkdir -p /workspace/.pi 2>/dev/null || {
     echo "Warning: Cannot write to /workspace/.pi (project directory may not exist on host)"
-    echo "  Create the directory on your host: mkdir -p $(readlink -f /workspace 2>/dev/null)"
+    echo "  Create the directory on your host: mkdir -p /workspace/.pi"
   }
   if [ -w /workspace/.pi ]; then
     # Remove existing dir/symlink at target to avoid conflicts
@@ -152,6 +167,12 @@ if [ "$(readlink -f /workspace 2>/dev/null || echo /workspace)" != "$(readlink -
     ln -sfn /project/.pi/skills /workspace/.pi/skills
     echo "Bridged skills: /workspace/.pi/skills → /project/.pi/skills"
   fi
+else
+  if [ ! -d /workspace ]; then
+    echo "Warning: /workspace is not available; create it on your host so skills resolve"
+  else
+    echo "Skipped skills bridge: /workspace and /project are the same tree"
+  fi
 fi
 
 # --- Pi Extensions & Settings Bootstrap ---
@@ -161,10 +182,43 @@ PI_CONFIG_SRC="/project/tooling/config/pi"
 PI_DST="/project/.pi"
 mkdir -p "$PI_DST/extensions"
 
+# Retired extension: resume-handoff was removed from the repo (see MIGRATION.md).
+# Its deployed copy lives under the volume-mounted .pi/, so a rebuild alone does
+# not delete it, and an orphaned .ts in extensions/ stays loadable. Prune both
+# scopes here so the retirement survives a container restart.
+for stale in \
+  "$PI_DST/extensions/resume-handoff.ts" \
+  "$HOME/.pi/agent/extensions/resume-handoff.ts"; do
+  if [ -e "$stale" ]; then
+    rm -f "$stale"
+    echo "Removed retired extension: $stale"
+  fi
+done
+
 # Deploy extension source
-if [ -f "/project/tooling/extensions/resume-handoff.ts" ]; then
-  cp "/project/tooling/extensions/resume-handoff.ts" "$PI_DST/extensions/resume-handoff.ts"
-  echo "Bootstrapped resume-handoff extension"
+if [ -f "/project/tooling/router/skill-router.ts" ]; then
+  cp "/project/tooling/router/skill-router.ts" "$PI_DST/extensions/skill-router.ts"
+  echo "Bootstrapped skill-router extension"
+fi
+if [ -f "/project/tooling/extensions/redact-scope.ts" ]; then
+  cp "/project/tooling/extensions/redact-scope.ts" "$PI_DST/extensions/redact-scope.ts"
+  echo "Bootstrapped redact-scope extension"
+fi
+
+# Redaction scope: seed the tracked example ONLY when no real scope file exists.
+# The real file holds company names and internal ranges — replacing it would
+# silently disable the control for the identifiers it lists.
+REDACT_DIR="/project/.pi/redaction"
+mkdir -p "$REDACT_DIR"
+if [ ! -f "$REDACT_DIR/scope.txt" ] && [ -f "/project/tooling/redaction/scope.example.txt" ]; then
+  cp "/project/tooling/redaction/scope.example.txt" "$REDACT_DIR/scope.txt"
+  echo "Seeded placeholder scope: $REDACT_DIR/scope.txt (replace before flipping PI_REDACT_MODE to on)"
+fi
+# C3: the key must outlive the container. Without a host mount the extension
+# generates one on first use and every historical surrogate becomes unmappable.
+if [ -z "${PI_REDACT_KEYFILE:-}" ]; then
+  echo "Warning: PI_REDACT_KEYFILE is unset; redact-scope will manage $REDACT_DIR/key inside the container."
+  echo "  Mount the key read-only from the host so a container recreate cannot orphan past surrogates."
 fi
 
 # Deploy pi config files (settings.json, package.json)
@@ -177,16 +231,51 @@ if [ -d "$PI_CONFIG_SRC" ]; then
   done
 fi
 
-# --- Extension package updates ---
-# Bring all pi extension packages (pi-hermes-memory, @ollama/pi-web-search, ...)
-# to their latest versions on every container start. This is the safety net that
-# prevents the "Package Updates Available" banner from persisting after a
-# `bootstrap -f` (which otherwise reverts to whatever stale versions are baked
-# into the image). Non-fatal: if offline or npm is unreachable, we keep going.
-if command -v pi >/dev/null 2>&1; then
-  echo "Updating pi extension packages to latest..."
-  pi update --extensions || echo "⚠ pi update --extensions failed (non-fatal)"
+# --- Agent-dir provider config (copy-if-absent) ---
+# The agent directory keeps user state (models.json, settings.json, auth.json)
+# in the container's writable layer. Seed the cloud provider definition
+# only when a file is missing so a user's own model config is never replaced.
+# settings.json is additionally guarded by OLLAMA_API_KEY: without the key the
+# provider cannot authenticate, and installing it as the default would leave
+# the agent unable to start.
+PI_AGENT_SRC="/project/tooling/config/pi/agent"
+PI_AGENT_DST="$HOME/.pi/agent"
+if [ -d "$PI_AGENT_SRC" ]; then
+  mkdir -p "$PI_AGENT_DST"
+  for f in "$PI_AGENT_SRC"/*; do
+    [ -f "$f" ] || continue
+    name="$(basename "$f")"
+    if [ -e "$PI_AGENT_DST/$name" ]; then
+      echo "Kept existing agent config: $PI_AGENT_DST/$name"
+    elif [ "$name" = "settings.json" ] && [ -z "${OLLAMA_API_KEY:-}" ]; then
+      echo "Skipped agent settings.json: OLLAMA_API_KEY is not set"
+    else
+      cp "$f" "$PI_AGENT_DST/$name"
+      echo "Installed agent config: $PI_AGENT_DST/$name"
+    fi
+  done
+  # Extension config directories (e.g. pi-web-search-lite/config.json).
+  # Copied only when absent, same rule as the files above.
+  for d in "$PI_AGENT_SRC"/*/; do
+    [ -d "$d" ] || continue
+    name="$(basename "$d")"
+    if [ -e "$PI_AGENT_DST/$name" ]; then
+      echo "Kept existing agent config: $PI_AGENT_DST/$name"
+    else
+      cp -r "$d" "$PI_AGENT_DST/$name"
+      echo "Installed agent config: $PI_AGENT_DST/$name"
+    fi
+  done
 fi
+
+# --- Extension package updates ---
+# Extension versions are pinned at image build; updates are an explicit rebuild
+# operation. This block used to run `pi update --extensions` on every container
+# start, which floated pi-hermes-memory to a newer version than the better-sqlite3
+# native addon the Dockerfile compiles and injects. The result was silent
+# breakage at runtime (addon.initialize is not a function), disabling memory,
+# session search and live indexing mid-life of a container. See MIGRATION.md.
+echo "Extension updates are managed via rebuild; see MIGRATION.md"
 
 # Ensure nvim plugins & tools are installed (first run only)
 if [ ! -d "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy" ]; then
@@ -199,48 +288,23 @@ if [ ! -d "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy" ]; then
 fi
 echo "╔========================================================╗"
 echo "|    Tooling Container                                    |"
-echo "|    Ollama is now running in paperclip container        |"
-echo "|    Ollama URL: http://127.0.0.1:11434                  |"
-
-# Detect host IP for local model access (UX: OLLAMA_HOST)
-# Docker uses host.docker.internal; Podman uses host.containers.internal
-if getent hosts host.docker.internal >/dev/null 2>&1; then
-  export HOST_IP=$(getent hosts host.docker.internal | awk '{print $1}')
-elif getent hosts host.containers.internal >/dev/null 2>&1; then
-  export HOST_IP=$(getent hosts host.containers.internal | awk '{print $1}')
-elif command -v ip >/dev/null 2>&1; then
-  export HOST_IP=$(ip route | awk '/default/ {print $3}')
-fi
-export HOST_IP=${HOST_IP:-localhost}
-echo "|    Host IP (local models): $HOST_IP                     "
+echo "|    Chat: cloud API (see ~/.pi/agent/models.json)        |"
 echo "╚════════════════════════════════════════════════════════╝"
 
 alias vi=nvim
 
 # --- Propagate kb-cli source edits to the installed copy ---
-# The installed `kb` is a build-time copy; re-copy from source so obs
-# instrumentation and other edits take effect without a full image rebuild.
+# The installed `kb` is a build-time copy; re-copy from source so edits take
+# effect without a full image rebuild.
 if [ -f /project/tooling/skills/install-kb-cli/kb-cli.py ]; then
   cp /project/tooling/skills/install-kb-cli/kb-cli.py /home/tool/.local/bin/kb
   chmod +x /home/tool/.local/bin/kb
   echo "Synced kb CLI from source"
 fi
 
-# --- Auto-start ollama serve (background) ---
-if ! pgrep -f 'ollama serve' >/dev/null 2>&1; then
-  nohup ollama serve >/dev/null 2>&1 &
-  echo "Started ollama serve (background)"
-fi
-
-# --- Auto-start obs dashboard server (background, port 8080) ---
-# The obs web server now runs in its own socket-free container (see
-# docker-compose.yml `obs` service). The tooling container no longer starts it.
-# The obs-sampler sidecar (which holds the Docker socket) runs separately.
-mkdir -p /project/.agent/obs
-
-# Execute the main command. If no command is given, default to running ollama
+# Execute the main command. With no command, drop into a shell.
 if [ $# -gt 0 ]; then
     exec "$@"
 else
-    exec ollama serve
+    exec bash
 fi

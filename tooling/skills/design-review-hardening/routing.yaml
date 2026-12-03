@@ -1,0 +1,6 @@
+tier: write
+intents:
+  - "the reviewer flagged blocking issues in my design"
+  - "harden this design document against criticism"
+  - "triage review comments and fix the document"
+  - "prepare a design doc for an architecture board"

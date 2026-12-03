@@ -1,0 +1,6 @@
+tier: write
+intents:
+  - "make this text sound human"
+  - "remove the AI writing tells"
+  - "edit this so it does not read like a chatbot wrote it"
+  - "fix the robotic tone and the em dashes"

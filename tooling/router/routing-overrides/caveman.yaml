@@ -1,0 +1,5 @@
+tier: read-only
+intents:
+  - "talk like a caveman"
+  - "be brief, fewer tokens"
+  - "caveman mode"

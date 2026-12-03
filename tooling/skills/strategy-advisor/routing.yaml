@@ -1,0 +1,6 @@
+tier: read-only
+intents:
+  - "help me make a strategic decision"
+  - "evaluate these business options"
+  - "evaluate entering a new market"
+  - "set the direction for the next year"

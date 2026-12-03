@@ -306,6 +306,14 @@ if ! $DOCKER ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
         ADD_HOST_FLAGS+=(--add-host "host.containers.internal:host-gateway")
     fi
 
+    # Provider keys come from the gitignored .env. Docker's --env-file is
+    # skipped when the file is absent so a fresh clone still starts; the
+    # explicit -e flags above win over values from the file.
+    ENV_FILE_FLAGS=()
+    if [ -f "$SCRIPT_DIR/.env" ]; then
+        ENV_FILE_FLAGS=(--env-file "$SCRIPT_DIR/.env")
+    fi
+
     $DOCKER run -d --name "$CONTAINER_NAME" \
         --restart unless-stopped \
         -t -i \
@@ -316,6 +324,7 @@ if ! $DOCKER ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
         -w /workspace \
         -e DOCKER_HOST="$DOCKER_HOST_ENV" \
         -e TZ=Asia/Kuala_Lumpur \
+        ${ENV_FILE_FLAGS[@]+"${ENV_FILE_FLAGS[@]}"} \
         "${ADD_HOST_FLAGS[@]}" \
         scraper-tooling:latest \
         bash -c '

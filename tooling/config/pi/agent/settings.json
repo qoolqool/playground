@@ -1,0 +1,5 @@
+{
+  "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "defaultProvider": "ollama-cloud",
+  "defaultModel": "deepseek-v4.1-flash"
+}

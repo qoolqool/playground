@@ -110,7 +110,7 @@ PLAYGROUND_ALLOW_INSIDE=true ./bootstrap.sh
 │  │  Convert: kb convert / migrate-to-okf.py      │  │
 │  │  Validate: kb validate <bundle>               │  │
 │  ├────────────────────────────────────────────────┤  │
-│  │ Ollama (localhost:11434) — local/cloud models  │  │
+│  │ Chat: ollama.com/v1 (OLLAMA_API_KEY)           │  │
 │  │ pi coding agent · Neovim · Docker CLI · Git    │  │
 │  └────────────────────────────────────────────────┘  │
 └────────────────────────┬─────────────────────────────┘
@@ -130,12 +130,20 @@ PLAYGROUND_ALLOW_INSIDE=true ./bootstrap.sh
 [Knowledge pipeline details](doc/knowledge-pipeline.md)
 [Central KB setup](doc/central-kb.md)
 
-## Dual Model Support
+## Chat Provider
 
-| Mode | Command | Description |
-|------|---------|-------------|
-| **Cloud** | `ollama launch pi --model <model>:cloud` | Ollama cloud models via browser auth |
-| **Local** | `pi-local <model>` | Local models on host GPU |
+Pi talks to Ollama Cloud directly. There is no local model runtime in the
+container.
+
+| Setting | Value |
+|---------|-------|
+| Provider | `ollama-cloud` |
+| Endpoint | `https://ollama.com/v1` |
+| Model | `deepseek-v4.1-flash` |
+| Credential | `OLLAMA_API_KEY` |
+
+Config lives in `~/.pi/agent/models.json` and `settings.json`; the committed
+sources are under `tooling/config/pi/agent/`. See [doc/models.md](doc/models.md).
 
 ## Documentation
 
@@ -152,12 +160,12 @@ PLAYGROUND_ALLOW_INSIDE=true ./bootstrap.sh
 ## Included Tools
 
 - **pi** — AI coding agent with memory + session search + skills
-- **Ollama** — Model launcher (cloud + local)
+- **pi-web-search-lite** — `web_search` / `web_fetch` tools (MIT). Search needs a provider key; fetch is keyless
 - **Neovim** — Lazy.nvim with LSP, Telescope, Treesitter, Mermaid
 - **kb** — Central Knowledge Base CLI (`kb submit|search|convert|validate|pull|drift`)
 - **Docker CLI + Compose** — Socket-mounted from host
-- **Python 3, Node.js 22, Chromium** — Runtime support
-- **embed-server** — Local embedding daemon (bge-large, 1024-dim)
+- **Python 3, Node.js 24, Chromium** — Runtime support
+- **embed-server** — Embedding sidecar (bge-small, 384-dim)
 - **OKF v0.1** — Open Knowledge Format (markdown + YAML frontmatter, 5 namespaces)
 
 ## Quick Reference
@@ -171,9 +179,9 @@ PLAYGROUND_ALLOW_INSIDE=true ./bootstrap.sh
 ./bootstrap.sh -k           # Start central-kb, then build + enter (run on host OS)
 ./bootstrap.sh --project <name>  # Mount a project directory as /workspace
 ./bootstrap.sh --stop             # Stop the container
-# Model selection
-ollama launch pi --model <model>:cloud   # Cloud model
-pi-local <model>                         # Local model on host GPU
+# Chat and web tools
+pi                                        # ollama-cloud / deepseek-v4.1-flash
+export TAVILY_API_KEY=...                 # enables web_search; web_fetch needs no key
 
 # Knowledge pipeline (OKF v0.1)
 kb convert <legacy-dir> <okf-dir>         # Convert legacy YAML to OKF markdown

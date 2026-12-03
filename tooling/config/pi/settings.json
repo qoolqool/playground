@@ -1,6 +1,7 @@
 {
   "extensions": [
-    ".pi/extensions/resume-handoff.ts"
+    ".pi/extensions/skill-router.ts",
+    ".pi/extensions/redact-scope.ts"
   ],
   "compaction": {
     "enabled": true

@@ -5,7 +5,8 @@
 #   1. If tooling-central package is available → install the official kb CLI via pip
 #   2. Otherwise → install the standalone kb-cli.py wrapper that talks HTTP directly
 #
-# The standalone wrapper auto-generates embeddings via Ollama — no extra deps needed.
+# The standalone wrapper talks HTTP to the Central KB. Embeddings come from the
+# embed-server sidecar (bge-small, 384-dim, :9001); there is no local model.
 #
 # Usage:
 #   bash install-kb-cli.sh
@@ -77,24 +78,14 @@ if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
         echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
 fi
 
-# --- Verify Ollama + embedding model ---
-EMBED_MODEL="${KB_EMBED_MODEL:-bge-large:latest}"
-if command -v ollama &>/dev/null; then
-    # Check if server is running
-    if curl -s --max-time 3 http://localhost:11434/ > /dev/null 2>&1; then
-        # Check if embedding model exists
-        MODEL_NAME="${EMBED_MODEL%%:*}"
-        if ! ollama list 2>/dev/null | grep -q "$MODEL_NAME"; then
-            echo "📥 Pulling embedding model: $EMBED_MODEL"
-            ollama pull "$EMBED_MODEL" 2>&1 | tail -1
-        fi
-        echo "✅ Ollama ready with $EMBED_MODEL"
-    else
-        echo "⚠️  Ollama server not running — start with: ollama serve"
-    fi
+# --- Verify the embed-server (embeddings) ---
+EMBED_URL="${EMBED_SERVER_URL:-http://host.containers.internal:9001}"
+if curl -sf --max-time 3 "$EMBED_URL/health" > /dev/null 2>&1; then
+    echo "✅ embed-server ready at $EMBED_URL"
 else
-    echo "⚠️  Ollama not found — embeddings will not work without it"
-    echo "   Install: curl -fsSL https://ollama.com/install.sh | sh"
+    echo "⚠️  embed-server not reachable at $EMBED_URL"
+    echo "   Start it: (cd tooling/central-kb && docker compose up -d embed-server)"
+    echo "   'kb submit' needs embeddings; 'kb search' does not (the server embeds the query)."
 fi
 
 # --- Determine server URL ---
