@@ -1,6 +1,6 @@
 ---
 name: design-review-hardening
-description: Harden a design document or doc set against an adversarial reviewer, round after round, without churn. Triage each finding as fix, reject with the citation, or reframe as a recorded decision; then fix the recurring defect classes that external reviewers actually find — untested claims, no-op consequences, compound requirements, arithmetic that does not close, stale cross-references after renumbering, and figures that drift from the text. Use when handed a review with phrases like "Fix before approval", "the reviewer flagged", "blocking issues", "re-review", "can you check this review makes sense", when approval is next and no external review has arrived so the findings must be self-generated, when a doc set must pass a gate review, architecture board, or procurement scrutiny, or before a document's first external review — run the pre-review sweep (operation-state matrix, site-and-cite census, lens discipline, wire closure) to compress the number of review rounds.
+description: Harden a design document or doc set against an adversarial reviewer without churn. Triage each finding as fix, reject with the citation, or reframe as a recorded decision; then fix the recurring defect classes that external reviewers actually find — untested claims, no-op consequences, compound requirements, arithmetic that does not close, stale cross-references after renumbering, and figures that drift from the text. Use on reviews with phrases like "Fix before approval", "the reviewer flagged", "blocking issues", "re-review", "can you check this review makes sense", when approval is next and no external review has arrived so the findings must be self-generated, when a doc set must pass a gate review, board, or procurement scrutiny, or before a document's first external review — run the pre-review sweep (operation-state matrix, site-and-cite census, lens discipline, wire closure) to cut review rounds. Instances come from a financial-infrastructure and ledger design class; the patterns are domain-neutral.
 ---
 
 # Harden a design doc against review
@@ -11,7 +11,7 @@ The work is therefore two things at once: judge each finding honestly, and fix t
 
 ## When to use
 
-- A review arrives with "Fix before approval", "Blocking", "Must fix", "Should fix", or a numbered list of gaps.
+- A review arrives with "Fix before approval", "Blocking", "Must fix", or a numbered list of gaps.
 - The user asks whether a review makes sense, or to triage it before acting.
 - A design doc is going to a gate, board, or customer, and you want its own contradictions found first.
 - A previous round's fixes have landed and a new round is expected.
@@ -19,6 +19,32 @@ The work is therefore two things at once: judge each finding honestly, and fix t
 - Approval is next and no external review arrived. Run the pass yourself: the last round's fixes are the newest, least-reviewed text in the document.
 
 Not for wording-only polishing. Use a humanizer pass for that.
+
+## Reading the worked instances in another domain
+
+The 131 instances in `references/defect-catalogue.md` come from one class of system — a
+settlement and ledger platform — because that is where the classes were found. The
+patterns are not financial. If your design is a data platform, an auth service, a
+scheduler or a network overlay, read the instance for its shape and translate the
+vocabulary:
+
+| In the instances | Read as |
+| --- | --- |
+| settlement, transfer, settles | the operation under test completes |
+| ledger | the store of record |
+| custodian, attestor | an independent third party |
+| orderer, sequencer, ordering component | the component that fixes order or consensus |
+| quorum | the consensus threshold |
+| payer, beneficiary | the counterparts of an interaction |
+| obligation, open record | an unfinished unit of work with an owner |
+| re-pin, lapse, freeze | re-declaration, expiry, suspension |
+| corridor, route | a channel, tenant or path |
+| endorsement, validation | attestation by a participant |
+
+Substitute your own nouns and the check still runs unchanged: "write one failing test
+for this requirement", "grep the verification plan for every requirement id", "state the
+threshold against the configuration in force". A class that only makes sense with one of
+these nouns is a class you should restate in your domain's terms, not skip.
 
 ## Honesty rule
 
