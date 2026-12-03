@@ -44,11 +44,19 @@ RUN mkdir -p /build && cd /build && \
     npm install --ignore-scripts better-sqlite3@13.2.0 && \
     cd node_modules/better-sqlite3 && \
     npx --yes node-gyp rebuild --release && \
-    node -e "const a=require(process.cwd()); \
-      if (typeof a.initialize!=='function') { \
-        console.error('addon.initialize missing: addon/extension version drift'); process.exit(1); } \
-      console.log('better-sqlite3 compiled OK')" && \
-    ls -la build/Release/better_sqlite3.node
+    echo "=== all .node files (diagnostic) ===" && \
+    find . -name '*.node' -exec ls -la {} \; && \
+    echo "=== resolve loaded binding via require.cache ===" && \
+    NODE_BIN="$(node -e " \
+      const Database = require(process.cwd()); \
+      new Database(':memory:').close(); \
+      const nodes = Object.keys(require.cache).filter(p => p.endsWith('.node')); \
+      if (nodes.length === 0) { console.error('no .node in require.cache'); process.exit(1); } \
+      process.stdout.write(nodes[0]);")" && \
+    echo "loaded binding: $NODE_BIN" && \
+    test -n "$NODE_BIN" && \
+    cp "$NODE_BIN" /build/better_sqlite3.node && \
+    echo "copied $(stat -c %s /build/better_sqlite3.node) bytes"
 
 # =============================================================
 # FINAL (RUNTIME) STAGE — no C/C++ toolchain, stays lightweight
@@ -275,7 +283,7 @@ RUN pi install npm:pi-web-search-lite || true
 # builder stage against Node ABI v137). Runtime has no compiler, so this
 # binary is required for session search / persistent memory to work.
 COPY --from=better-sqlite3-builder --chown=tool:tool \
-    /build/node_modules/better-sqlite3/build/Release/better_sqlite3.node \
+    /build/better_sqlite3.node \
     /home/tool/.pi/agent/npm/node_modules/better-sqlite3/build/Release/better_sqlite3.node
 
 # --- Runtime guard: the addon npm RESOLVED must be the one we shipped --------
@@ -287,13 +295,18 @@ COPY --from=better-sqlite3-builder --chown=tool:tool \
 # produce an image whose addon lacks addon.initialize(). Runs after the COPY on
 # purpose: before it, the npm-installed addon is what would be tested.
 RUN node -e ' \
-    const p = require("/home/tool/.pi/agent/npm/node_modules/better-sqlite3/package.json"); \
-    const a = require("/home/tool/.pi/agent/npm/node_modules/better-sqlite3"); \
-    if (typeof a.initialize !== "function") { \
-      console.error("ABI mismatch: resolved better-sqlite3 " + p.version + " lacks addon.initialize"); \
+    try { \
+      const p = "/home/tool/.pi/agent/npm/node_modules/better-sqlite3"; \
+      const Database = require(p); \
+      new Database(":memory:").close(); \
+      const { version } = require(p + "/package.json"); \
+      console.log("resolved better-sqlite3 " + version + " has addon.initialize"); \
+    } catch (e) { \
+      console.error("ABI mismatch: " + e.message); \
+      console.error(e.stack); \
       process.exit(1); \
-    } \
-    console.log("resolved better-sqlite3 " + p.version + " has addon.initialize");'
+    }'
+
 
 # Install subagent extension and agent definitions
 COPY --chown=tool:tool extensions/logging.ts /home/tool/.pi/agent/extensions/logging.ts
@@ -304,14 +317,10 @@ COPY --chown=tool:tool extensions/agents/ /home/tool/.pi/agent/agents/
 RUN mkdir -p /home/tool/.pi/agent
 COPY --chown=tool:tool config/agents.md /home/tool/.pi/agent/AGENTS.md
 
-# --- RESUME-HANDOFF EXTENSION -------------------------------------------
-# Project scope only: entrypoint-wrapper.sh copies it into
-# /project/.pi/extensions/ and settings.json registers it there. It is
-# deliberately NOT copied to ~/.pi/agent/extensions/, because loading it from
-# both scopes registers before_agent_start twice and each copy injects its own
-# "## KB Gotchas" block, duplicating that header from the second turn onward.
-# It also hardcodes /project/.pi/skills/distill-and-index/..., so user scope is
-# semantically wrong for it.
+# --- RESUME-HANDOFF EXTENSION (removed) --------------------------------
+# Nothing to deploy. The extension was retired; see MIGRATION.md,
+# "resume-handoff extension removed". entrypoint-wrapper.sh also prunes a
+# leftover copy from the volume-mounted .pi/ trees at boot.
 
 # --- ATLASSIAN CLI SCRIPT ------------------------------------------------
 COPY --chown=tool:tool scripts/atlassian-cli.py scripts/atlassian-cli.py
