@@ -1,6 +1,6 @@
 ---
 name: link-design-docs
-description: Link a set of design docs into one navigable, cross-referenced set and find which design docs are missing. Inventories the built system (job spec, scripts, decision records, requirement IDs), maps each design area to a doc, produces or updates the design index and coverage matrix, adds Depends on / Required by / Supersedes links, and lists gaps as stubs. Use whenever the user wants to link design docs, check design coverage, make sure no design doc is missing, build a design index or reading order, find undocumented design areas, or reconcile docs/sdlc/02-design with the implementation, even if they never say "coverage" or "traceability".
+description: Link a set of design docs into one navigable, cross-referenced set and find which design docs are missing. Inventories the built system (job spec, scripts, decision records, requirement IDs), maps each design area to a doc, produces or updates the design index and coverage matrix, adds Depends on / Required by / Supersedes links, and lists gaps as stubs. Use whenever the user wants to link design docs, check design coverage, make sure no design doc is missing, build a design index or reading order, find undocumented design areas, or reconcile the design docs with the implementation, even if they never say "coverage" or "traceability".
 ---
 
 # Link design docs and find the missing ones
@@ -16,10 +16,11 @@ This skill makes that measurement, links the docs, and reports gaps. It does not
 
 ## Repository setup (this workspace)
 
-This skill is configured for the SCDLT documentation set:
+This skill is configured for a layered documentation set. Point `--design-dir` at your
+own layout; the shape below is what the checker expects:
 
-- **Design directory:** `git/knowledgesharing/sdlc/02-design/`, with one numbered subdirectory per layer (`01-infrastructure`, `02-dlt`, `03-application`, `04-test-strategy`, `05-participant-transport`, `06-observability-and-security`) and files numbered in date order inside each layer.
-- **Index:** `git/knowledgesharing/sdlc/00-reading-order.md`. It holds the chronological register for analyses, designs and plans. Coverage, dependency and gap sections are appended to it rather than kept in a separate `README.md`.
+- **Design directory:** `<docs-root>/02-design/`, with one numbered subdirectory per layer (for example `01-infrastructure`, `02-dlt`, `03-application`, `04-test-strategy`, `05-participant-transport`, `06-observability-and-security`) and files numbered in date order inside each layer.
+- **Index:** `00-reading-order.md` beside the design directory. It holds the chronological register for analyses, designs and plans. Coverage, dependency and gap sections are appended to it rather than kept in a separate `README.md`.
 - **Metadata:** YAML properties at the top of each document (`title`, `date`, `type`, `status`, `scope`, `derived_from`, `implementation`). The checker reads those, not bold header lines.
 - **Links:** relative to the document. A sibling is `./<file>.md`; another layer is `../<layer>/<file>.md`.
 - **Checker invocation:** `python3 scripts/check_design_links.py <design_dir> --index ../00-reading-order.md`.
@@ -28,7 +29,7 @@ The index is also the published reading order, so keep the coverage matrix below
 
 ## Workflow
 
-1. **Locate** the design directory and any existing index. Default for this workspace: `git/knowledgesharing/sdlc/02-design/` with `../00-reading-order.md`. Ask only if neither exists.
+1. **Locate** the design directory and any existing index. Default: `02-design/` beside the docs root, with `../00-reading-order.md`. Ask only if neither exists.
 2. **Inventory the design areas** from the built system (see "Building the inventory"). Keep the inventory as its own list with the source of each item.
 3. **Read the existing docs**: header block, requirements, decisions, related-design lines, and what each doc says its scope is. Record each doc's design question in one line.
 4. **Map** inventory items to docs, one of: Covered, Partial (mentioned but no decision or requirement), Uncovered, or Not design (pure operations, no design decision). Every Partial and Uncovered item becomes a gap.

@@ -1,8 +1,8 @@
 # Defect catalogue
 
-One hundred and twenty-two classes. Each entry gives the smell, a real instance from a production design set, the check, and the fix shape. Read the check column as the thing to run, not the thing to remember.
+One hundred and twenty-two classes. Each entry gives the smell, a worked instance, the check, and the fix shape. Read the check column as the thing to run, not the thing to remember.
 
-Classes 70 to 82 come from the last two review rounds of a fifteen-round hardening run, and they share a signature: none of them is a wrong rule. Every one is a right rule stated in the wrong place, at the wrong aggregation, with the wrong citation, or untested against the states it lives among. They are the defects a pre-review sweep exists to catch.
+Classes 70 to 82 come from the last two rounds of a long hardening run, and they share a signature: none of them is a wrong rule. Every one is a right rule stated in the wrong place, at the wrong aggregation, with the wrong citation, or untested against the states it lives among. They are the defects a pre-review sweep exists to catch.
 
 ---
 
@@ -22,7 +22,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A rule mandates an action that another rule has already excluded.
 
-**Instance.** At launch, real-time settlement above a value cap was already withheld. A later rule required that, on detection, the system "halt real-time settlement above the cap" — an action with no observable effect. The real consequence had to be to halt *all* real-time settlement, above and below the cap.
+**Instance.** At launch, real-time transfers above a configured limit were already withheld. A later rule required that, on detection, the system "halt real-time transfers above the limit" — an action with no observable effect. The real consequence had to be to halt *all* real-time transfers, above and below the cap.
 
 **Check.** For each mandated action, ask: in the state this rule fires from, is the action already true? If yes, the rule is decorative and its test will pass vacuously.
 
@@ -34,7 +34,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** One numbered requirement carries three to five obligations, usually joined by "and", across several lines.
 
-**Instance.** A single requirement carried: failover preserves quorum, the standby holds no signing capability, it signs nothing before resynchronisation, key material stays in the boundary, and no two instances are active. Reviewers asked for it to be split twice.
+**Instance.** A single requirement carried: failover preserves quorum, the standby holds no signing key, it signs nothing before resynchronisation, key material stays in the boundary, and no two instances are active. Reviewers asked for it to be split twice.
 
 **Check.** Try to write one failing test for the requirement. If the test needs "and" to cover it, the requirement is compound.
 
@@ -73,7 +73,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A state exists in which no rule says who acts.
 
-**Instance.** A bootstrap mode in which the operator runs the entire ordering service. The protection of the whole design rested on an independent observer's detection, and in bootstrap there is no independent observer — nobody had written down what happens to real-time settlement for that period.
+**Instance.** A bootstrap mode in which the operator runs the entire sequencing service. The protection of the whole design rested on an independent observer's detection, and in bootstrap there is no independent observer — nobody had written down what happens to real-time transfers for that period.
 
 **Check.** Enumerate modes, states and transitions. For each, ask: who detects, who decides, what is withdrawn. The gap is the state nobody wrote a sentence about.
 
@@ -97,7 +97,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** Step numbers, requirement ids, caption ids or dependency edges that were correct two rounds ago.
 
-**Instances.** A caption citing R12 in a document with eleven requirements. A readiness row pointing at "steps 6 and 7" after rollout renumbering made them 7 and 8. Figure cards citing requirement ids whose meaning changed when a requirement was split.
+**Instances.** A caption citing R1 in a document with eleven requirements. A readiness row pointing at "steps 6 and 7" after rollout renumbering made them 7 and 8. Figure cards citing requirement ids whose meaning changed when a requirement was split.
 
 **Check.** `scripts/audit_citations.py` and `scripts/audit_figures.py`. Never by memory, never by reading.
 
@@ -121,7 +121,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A number is confirmed by a forum whose incentive is different from the number's purpose.
 
-**Instance.** Corridor value caps were confirmed at a capacity review — a performance forum — after they had become the launch-era limit on what one party could order alone. They are risk limits, so the sponsor and the asset risk owner confirm them; the capacity review keeps the throughput constants.
+**Instance.** Route limits were confirmed at a capacity review — a performance forum — after they had become the launch-era limit on what one party could order alone. They are risk limits, so the sponsor and the asset risk owner confirm them; the capacity review keeps the throughput constants.
 
 **Check.** For each confirmed figure, ask what happens if it is set too high, and whether the confirming forum bears that consequence.
 
@@ -157,7 +157,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** One document defers mechanisms to another without a dependency edge, or the edge exists but the reverse list does not.
 
-**Instance.** A scope document cited nine requirements from an ordering design that appeared only under "Required by".
+**Instance.** A scope document cited nine requirements from an sequencing design that appeared only under "Required by".
 
 **Check.** Derive the dependency list mechanically from the citations in the body. Any cited document not in the list is undeclared.
 
@@ -169,11 +169,11 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A document set claims vendor neutrality while one document's vocabulary gives the platform away.
 
-**Instance.** A measured count: 41 uses of "orderer", 26 of "endorsement", 21 of "namespace" outside the one document that owned the platform. The word "Fabric" appeared ten times and never meant the ledger.
+**Instance.** A measured count: 41 uses of "sequencer", 26 of "validation", 21 of "namespace" outside the one document that owned the platform. The platform's product name appeared ten times and never meant the ledger.
 
 **Check.** Term census per document against the declared neutrality position. High counts in cross-cutting docs are the leak.
 
-**Fix.** Name the platform once, in the document that owns the mechanism, with a glossary; genericise everywhere else (proposer, validating node, ledger partition). Keep the name out of requirement statements that claim to state outcomes.
+**Fix.** Name the platform once, in the document that owns the mechanism, with a glossary; genericise everywhere else (proposer, validating node, ledger partition). Keep the product name out of requirement statements that claim to state outcomes.
 
 ---
 
@@ -205,7 +205,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A latency, error or tolerance budget is quoted as if the intervening terms were zero.
 
-**Instance.** A design said an endorser would accept a supplied time "at most 2W away from another endorser's clock". That holds only if the honest clock skew is zero. In general the distance is W + δ, and the two endorsers can disagree outright if δ approaches W. Separately it said the committed timestamp was "at most W off real time", when a faulty orderer may move a block time a full W from a supplied time that was already up to W off, making it 2W plus the orderer's own error.
+**Instance.** A design said a validator would accept a supplied time "at most 2W away from another validator's clock". That holds only if the honest clock skew is zero. In general the distance is W + δ, and the two validators can disagree outright if δ approaches W. Separately it said the committed timestamp was "at most W off real time", when a faulty sequencer may move a block time a full W from a supplied time that was already up to W off, making it 2W plus the sequencer's own error.
 
 **Check.** Write the derivation with every term. Then read the text and list which terms it treats as zero, and whether the document anywhere establishes that they are.
 
@@ -217,7 +217,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A tuning value is set equal to the limit it has to remain comfortably inside.
 
-**Instance.** The timestamp window W was proposed as "the shortest hold duration used in any corridor". But the end-to-end error is 2W, so a hold could be released instantly or stretched to nearly twice its intended life, which is the discretionary release the same paragraph set out to prevent.
+**Instance.** The timestamp window W was proposed as "the shortest hold duration used in any route". But the end-to-end error is 2W, so a hold could be released instantly or stretched to nearly twice its intended life, which is the discretionary release the same paragraph set out to prevent.
 
 **Check.** Multiply the parameter by the number of times it appears in the chain, and compare that product with the limit. Express the limit as a fraction of the band, not as the band.
 
@@ -265,7 +265,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A document defers a mechanism to another document, then states a weaker bound for the same thing.
 
-**Instance.** One design allowed a custodian attestation "no older than twenty-four hours". The design it defers to requires the attestation to stay valid to the settlement cut-off. A fresh attestation can still expire before a cut-off later the same day, so the local rule admitted obligations the governing rule forbids.
+**Instance.** One design allowed an attestor statement "no older than twenty-four hours". The design it defers to requires the attestation to stay valid to the transfer cut-off. A fresh attestation can still expire before a cut-off later the same day, so the local rule admitted obligations the governing rule forbids.
 
 **Check.** For each deferral, put the two bounds side by side numerically. The citing document may be stricter or silent, never looser.
 
@@ -324,7 +324,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** One rule forbids an action that another rule requires in the same state.
 
-**Instance.** A membership-change rule said a change "must not begin while the set is below its tolerated faults". A degraded-ordering rule required that a revoked or failed orderer "must be removed by a recorded decision naming its replacement and its deadline". A revoked node makes the set degraded, so the removal the second rule demands was forbidden by the first. Each rule was defensible alone.
+**Instance.** A membership-change rule said a change "must not begin while the set is below its tolerated faults". A degraded-sequencing rule required that a revoked or failed sequencer "must be removed by a recorded decision naming its replacement and its deadline". A revoked node makes the set degraded, so the removal the second rule demands was forbidden by the first. Each rule was defensible alone.
 
 **Check.** For every prohibition you write, search the set for a mandate of the same action in the same state. Prohibitions and mandates are usually written in different documents, months apart, by people solving different problems.
 
@@ -348,7 +348,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A verification step still tests the previous version of a rule, and still cites the right id.
 
-**Instance.** A degraded-ordering rule was rewritten so the caps engage automatically. The step that cited it still read "without a recorded reduced-fault decision", a concept the rewrite deleted, and still spoke of one cap where the rule now has two.
+**Instance.** A degraded-sequencing rule was rewritten so the caps engage automatically. The step that cited it still read "without a recorded reduced-fault decision", a concept the rewrite deleted, and still spoke of one cap where the rule now has two.
 
 **Check.** A citation audit proves the step points at a live requirement. It cannot see that the step describes the rule as it used to be. When a requirement changes shape, re-read every step that cites it, in full.
 
@@ -395,7 +395,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A formula is written down without the condition under which it produces a sensible value.
 
-**Instance.** A time window was derived as W = (D − δ − ε) / 2, with no statement that this requires D > δ + ε. In a corridor whose narrowest hold is shorter than the two clock errors, the window goes to zero or negative, and nothing in the document says such a corridor cannot carry a hold.
+**Instance.** A time window was derived as W = (D − δ − ε) / 2, with no statement that this requires D > δ + ε. In a route whose narrowest hold is shorter than the two clock errors, the window goes to zero or negative, and nothing in the document says such a route cannot carry a hold.
 
 **Check.** For every derivation, ask which variable values make it undefined, zero or absurd, and whether those values are reachable. Then state the condition.
 
@@ -431,7 +431,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A bound is stated against an interval the document never defines.
 
-**Instance.** A requirement bounded detection to "the close of the epoch in which the break occurs", while a risk row spoke of a break discovered after a settlement window had closed. Neither the epoch's length nor its relationship to the window appeared anywhere, so the bound could not be checked.
+**Instance.** A requirement bounded detection to "the close of the epoch in which the break occurs", while a risk row spoke of a break discovered after a transfer window had closed. Neither the epoch's length nor its relationship to the window appeared anywhere, so the bound could not be checked.
 
 **Check.** For every bound, name the interval in the same sentence, and confirm the document defines that interval somewhere. Two intervals in one argument need their relationship stated.
 
@@ -443,7 +443,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A mechanism is specified correctly, and the condition it depends on is never stated.
 
-**Instance.** A salt derived from a collection secret and the transaction identifier is deterministic and unique, and it was written as a fix without the consequence: an endorser that is not admitted to the collection cannot read the secret and therefore cannot reproduce the salt. That constraint belongs in the endorsement policy, and it appeared nowhere.
+**Instance.** A salt derived from a collection secret and the transaction identifier is deterministic and unique, and it was written as a fix without the consequence: an validator that is not admitted to the collection cannot read the secret and therefore cannot reproduce the salt. That constraint belongs in the validation policy, and it appeared nowhere.
 
 **Check.** For each mechanism, ask what must be true for it to run: who must hold which secret, who must be able to read which state, what must be deployed before it. Then check the document states each.
 
@@ -466,7 +466,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A behaviour is corrected in the requirement and the explanatory text, and the sentences that described the old behaviour survive.
 
-**Instance.** A requirement was rewritten so that, after revoking colluding participants, their orderers keep their votes and ordering continues. The risk row still said "ordering is unavailable until a new configuration forms", and the test step still asserted the same. Neither contained the rule's name, so neither was found by grepping the rule.
+**Instance.** A requirement was rewritten so that, after revoking colluding participants, their sequencers keep their votes and ordering continues. The risk row still said "ordering is unavailable until a new configuration forms", and the test step still asserted the same. Neither contained the rule's name, so neither was found by grepping the rule.
 
 **Check.** Grep the **consequences** of the old claim: unavailable, blocked, stops, resumes, halts, settles, refused. The instances cluster in risk rows and verification steps, because both restate behaviour rather than cite the rule.
 
@@ -514,7 +514,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A test asserts an outcome in a state where the outcome cannot occur.
 
-**Instance.** A step stopped two of four ordering nodes, where writes are refused, and then required a deferred settlement cycle to continue. A cycle cannot commit without a quorum, so half of that step could never pass, and it contradicted its own earlier sentence.
+**Instance.** A step stopped two of four sequencing nodes, where writes are refused, and then required a deferred transfer cycle to continue. A cycle cannot commit without a quorum, so half of that step could never pass, and it contradicted its own earlier sentence.
 
 **Check.** For each assertion in a step, ask whether the preconditions of that assertion hold in the state the step has just created. Steps that test two states in sequence are the usual place this happens.
 
@@ -550,15 +550,15 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A trigger keyed to a count whose population is not the population the reader, or the test, has in mind.
 
-**Instance.** A degraded-ordering requirement said it applies "while its remaining members still form a quorum" and that "below a quorum nothing settles". Both clauses counted *members* as one population. But the document elsewhere establishes that a revoked participant keeps its orderer's vote, so after revoking two colluders the set has **two trusted members and four voting orderers at once**. Read literally, the requirement said nothing settles while the risk row and the test said ordering continues with the caps engaged. One phrase, "a quorum", was doing the work of two different thresholds.
+**Instance.** A degraded-sequencing requirement said it applies "while its remaining members still form a quorum" and that "below a quorum no transfer completes". Both clauses counted *members* as one population. But the document elsewhere establishes that a revoked participant keeps its sequencer's vote, so after revoking two colluders the set has **two trusted members and four voting sequencers at once**. Read literally, the requirement said no transfer completes while the risk row and the test said ordering continues with the caps engaged. One phrase, "a quorum", was doing the work of two different thresholds.
 
 **Why the existing classes missed it.** Class 45 covers a *term* carrying two meanings, and its check is to define the term and compare the uses. That check looks at nouns like revoked and removed, not at the number attached to a noun. Class 6 (arithmetic) recomputes a figure, and class 35 compares a bound with its interval. None of them asks **which set the count is over**.
 
-**Check.** For every threshold in the document, write three things side by side: the number, the noun it counts, and the state in which that noun can be counted two ways. The tell is a noun whose population changes as a side effect of another rule: members, nodes, parties, orderers, vouchers, signatures. Then confirm the same noun means the same set everywhere it carries a number.
+**Check.** For every threshold in the document, write three things side by side: the number, the noun it counts, and the state in which that noun can be counted two ways. The tell is a noun whose population changes as a side effect of another rule: members, nodes, parties, sequencers, vouchers, signatures. Then confirm the same noun means the same set everywhere it carries a number.
 
-**Fix.** Name each population separately and key each threshold to its own noun: caps on trusted members falling below four, settlement stops on live voting orderers falling below three. State in the requirement that the two move independently and why they diverge.
+**Fix.** Name each population separately and key each threshold to its own noun: caps on trusted members falling below four, transfers stop on live voting sequencers falling below three. State in the requirement that the two move independently and why they diverge.
 
-**Variant: a constant threshold over a configuration that varies.** The same requirement then said settlement stops below **three** live voting orderers. That is right for a four-member set and wrong for the three-member set a removal leaves, whose own quorum formula gives two. The population was named correctly and the number was still wrong, because the configuration changed under it. Any threshold on a set whose size changes must be stated relative to the configuration in force, or recomputed per size.
+**Variant: a constant threshold over a configuration that varies.** The same requirement then said transfers stop below **three** live voting sequencers. That is right for a four-member set and wrong for the three-member set a removal leaves, whose own quorum formula gives two. The population was named correctly and the number was still wrong, because the configuration changed under it. Any threshold on a set whose size changes must be stated relative to the configuration in force, or recomputed per size.
 
 ---
 
@@ -566,7 +566,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A cross-reference points at a requirement that owns the *topic* but does not contain the *claim*.
 
-**Instance.** A requirement said the fault classification, the budget and "the change rules that keep quorum" are stated in the ordering policy design, citing that design's first requirement. The first requirement classifies faults. It says nothing about reconfiguration quorum, so the citation satisfied every automatic check — the id exists — while promising a rule that was nowhere in the set.
+**Instance.** A requirement said the fault classification, the budget and "the change rules that keep quorum" are stated in the sequencing policy design, citing that design's first requirement. The first requirement classifies faults. It says nothing about reconfiguration quorum, so the citation satisfied every automatic check — the id exists — while promising a rule that was nowhere in the set.
 
 **Check.** For each cross-document citation, read the target requirement's text and find the specific sub-claim being borrowed: not the topic, the sentence. A citation that covers three claims and only the first two are there is the common shape.
 
@@ -590,7 +590,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A control or fallback is operated by the same party whose behaviour it is meant to evidence.
 
-**Instance.** A proof requirement's fallback was an attestation signed by the operator's own audit node. At launch the network also operates three of the four orderers, so the attestation was the operator vouching for the operator, adding no independence at all. Nothing in the text said so, and a reader could reasonably take "fallback" as "weaker but independent".
+**Instance.** A proof requirement's fallback was an attestation signed by the operator's own audit node. At launch the network also operates three of the four sequencers, so the attestation was the operator vouching for the operator, adding no independence at all. Nothing in the text said so, and a reader could reasonably take "fallback" as "weaker but independent".
 
 **Check.** For each control, fallback or evidence path, list who operates it and who could break the thing it checks. If they are the same party, independence is absent and the text must say when it arrives.
 
@@ -662,7 +662,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** Something halts, and the design does not say what un-halts it, or says a release that no mechanism can produce.
 
-**Instance.** An issuer's refusal to fund an unreachable lock was described as "a break allocated under TKN-R14" with no release condition, no definition of refusal, and no deadline, so the halt had no route out. The general release rule, "reconciliation agrees", cannot conjure value that no longer exists.
+**Instance.** An issuer's refusal to fund an unreachable lock was described as "a break allocated under the asset rule" with no release condition, no definition of refusal, and no deadline, so the halt had no route out. The general release rule, "reconciliation agrees", cannot conjure value that no longer exists.
 
 **Check.** For every stop state, name the actor and the evidence of its release. If the release is an external act, say what the actor must do, within what time, and who records it.
 
@@ -674,7 +674,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** The mirror of one term with two scopes: one unit wearing several names.
 
-**Instance.** A document measured the same reconciliation period as an "epoch", a "settlement epoch" and a "settlement cycle", while a "settlement window" was a different figure defined by another design. Rules inherited the confusion: a rollback deadline of "two epochs" and a fee age of "one settlement cycle" were the same duration described two ways.
+**Instance.** A document measured the same reconciliation period as an "epoch", a "transfer epoch" and a "transfer cycle", while a "transfer window" was a different figure defined by another design. Rules inherited the confusion: a rollback deadline of "two epochs" and a fee age of "one transfer cycle" were the same duration described two ways.
 
 **Check.** Collect every time, size or money unit and count the names. Then check whether any rule inherits a unit it does not name.
 
@@ -698,7 +698,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A rule defers its own number to something that does not state it.
 
-**Instance.** "A stated fraction of the corridor's settlement window", "the longest outage the asset's terms allow", "a stated bound". Each reads as specified and none could be tested, because no document fixed the figure.
+**Instance.** "A stated fraction of the route's transfer window", "the longest outage the asset's terms allow", "a stated bound". Each reads as specified and none could be tested, because no document fixed the figure.
 
 **Check.** Grep for stated, agreed, as required, appropriate, and the terms they lean on. For each, ask which document states the figure and where.
 
@@ -749,7 +749,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 **Smell.** A precondition reads state its layer cannot see, gates the wrong event, or checks the wrong party.
 
 **Instances.**
-- An obligation record checked that the payer "holds enough" on the payer's balance. That balance was the contract's own record of obligations, not the custodian-side balance the sufficiency was about, which the contract cannot read at all. The observable bound was the total obligations plus the new amount against the attestation the reservation pin names.
+- An obligation record checked that the payer "holds enough" on the payer's balance. That balance was the contract's own record of obligations, not the attestor-side balance the sufficiency was about, which the contract cannot read at all. The observable bound was the total obligations plus the new amount against the attestation the reservation pin names.
 - The same record checked the beneficiary's limit at record time. The beneficiary's balance only rises at settle, so the limit was tested on an event that moves no value for that party. A reviewer caught this one.
 - A settle row required "neither party is frozen". A freeze blocks outgoing value only, so a frozen beneficiary can receive. The check was written symmetric when the rule is directional.
 
@@ -777,7 +777,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** An operation refuses, and nothing says what happens to the work it was moving.
 
-**Instance.** A settlement operation refused when the payer was frozen. The refusal left the obligation open with no rule naming who moves it next. It could neither settle nor close, so a refused instruction waited on nothing, forever. The fix gave the refusal its exit: the obligation stays open for the next cycle, and a separate return operation closes it when the accepting service gives up.
+**Instance.** A transfer operation refused when the payer was frozen. The refusal left the obligation open with no rule naming who moves it next. It could neither settle nor close, so a refused instruction waited on nothing, forever. The fix gave the refusal its exit: the obligation stays open for the next cycle, and a separate return operation closes it when the accepting service gives up.
 
 **Why the existing classes missed it.** Class 54 bounds waiting states and class 55 names stop-state releases. A refusal is neither: it is a state transition for the work that no rule was written for, because the refusal reads as a non-event.
 
@@ -791,7 +791,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A rule requires an operation to refuse and record something in the same transaction. On most ledgers a refused transaction writes nothing.
 
-**Instance.** A risk row and a verification step said a failing custodian receipt is "refused and recorded as a break". The ledger records nothing on a refusal, so the requirement was unsatisfiable as written. Worse, the refusal hid the failure it existed to catch: with the receipt refused, the attestation pointer kept the older, higher balance and the identity still appeared to agree while the custodian was short.
+**Instance.** A risk row and a verification step said a failing attestor receipt is "refused and recorded as a break". The ledger records nothing on a refusal, so the requirement was unsatisfiable as written. Worse, the refusal hid the failure it existed to catch: with the receipt refused, the attestation pointer kept the older, higher balance and the identity still appeared to agree while the attestor was short.
 
 **Check.** For every mandated refusal, ask what the platform does to state when a transaction refuses. If the rule needs evidence of the refused thing, the evidence needs a transaction that succeeds.
 
@@ -831,7 +831,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A rule enumerates the causes of a condition instead of naming the condition, so every new cause must be patched into the enumeration.
 
-**Instance.** A reservation-expiry rule said reservations survive the cut-off "during a halt of R14, R20 or R21". A receipt-driven halt under a later rule, and an operator-raised halt, were none of those, so reservations expired under halts the rule meant to cover. The same defect sat in a lift row citing "R14, R20 or R21" while a receipt-caused incident had no named lift authority, and two other places in the same document already said "any halt".
+**Instance.** A reservation-expiry rule said reservations survive the cut-off "during a halt of R1, R2 or R3". A receipt-driven halt under a later rule, and an operator-raised halt, were none of those, so reservations expired under halts the rule meant to cover. The same defect sat in a lift row citing "R1, R2 or R3" while a receipt-caused incident had no named lift authority, and two other places in the same document already said "any halt".
 
 **Why the existing classes missed it.** Class 23 diffs two lists and class 45 splits a term's scopes. Neither asks whether a list should exist at all: the state the causes produce is the checkable thing.
 
@@ -885,7 +885,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** An identity is stated as if it needed a runtime check, when one half is true by construction and only named comparisons can fail.
 
-**Instance.** "The balances sum to the total" was carried as a checkable rule. No runtime comparison can see that half fail, because every operation that writes one total writes the other. The live checks were the total against the custodian's attested balance, and against the open obligation records a recount recomputes.
+**Instance.** "The balances sum to the total" was carried as a checkable rule. No runtime comparison can see that half fail, because every operation that writes one total writes the other. The live checks were the total against the attestor's attested balance, and against the open obligation records a recount recomputes.
 
 **Why the existing classes missed it.** Class 2 covers a mandated action that is already true. This is subtler: the rule is an invariant, the invariant is true, and the defect is that its test passes vacuously, so the two comparisons that can actually fail go unnamed and untested.
 
@@ -927,7 +927,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A rule compares an amount against a quantity the document never types, so the comparison is unexecutable as written.
 
-**Instance.** An attestation carried an "earmark" that rules compared amounts against. Nowhere did the document say it is a number in minor units that the custodian asserts, so the comparison rules read as if a state were a quantity.
+**Instance.** An attestation carried an "earmark" that rules compared amounts against. Nowhere did the document say it is a number in minor units that the attestor asserts, so the comparison rules read as if a state were a quantity.
 
 **Check.** For every comparison ("takes X past Y", "exceeds Y", "is below Y"), find where Y is defined and confirm the definition carries a type and units: a number in minor units, a count, a duration. A name with no type is not an operand.
 
@@ -995,7 +995,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A readiness row names a concern without naming the rule or the drill that rehearses it, so the owner has nothing to do.
 
-**Instance.** A topology lens row cited "anchor ledger failover" as its evidence. The design set names the loss-tolerance requirement the anchor ledger owns, and a drills document names the ledger quorum loss and ledger restore scenarios that exercise it. The row named neither, so the ledger lead reading their lens had a topic and no action.
+**Instance.** A topology lens row cited "reference ledger failover" as its evidence. The design set names the loss-tolerance requirement the reference ledger owns, and a drills document names the ledger quorum loss and ledger restore scenarios that exercise it. The row named neither, so the ledger lead reading their lens had a topic and no action.
 
 **Check.** Each readiness row must name a requirement the owner can act on, and where the concern is failure containment, the step or drill that rehearses it. A topic noun with no id is a pointer, not a row.
 
@@ -1047,7 +1047,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A threshold is written against one configuration, while another rule changes the configuration it counts.
 
-**Instance.** An ordering rule forbade membership changes "below three orderers", on a set whose own removal rule could take it to three members, at which its quorum is two. The threshold was correct for the launch configuration and wrong for the one its neighbouring rule could produce.
+**Instance.** An ordering rule forbade membership changes "below three sequencers", on a set whose own removal rule could take it to three members, at which its quorum is two. The threshold was correct for the launch configuration and wrong for the one its neighbouring rule could produce.
 
 **Why the existing classes missed it.** Class 46 covers a threshold counting the wrong population. Here the population is right and the number is right; the defect is time. The threshold is stated once, the configuration varies under it, and nothing recomputes.
 
@@ -1061,7 +1061,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A document attributes a claim to the production scope that the scope does not state, or restates a scope figure, class, owner or deadline with no citation at all. No wire exists to fail, so every mechanical gate stays green.
 
-**Instance.** Three in one alignment pass. A foreign-connectivity design called its capability declaration "the interoperability declaration the payment scope requires (SCP-R18)" — the scope contains no such requirement, and the cited rule is the response-semantics one. A token design's authority table said the programme's governing body is "named in the production scope"; the scope names no governing body. An anchor rule and the scope's removal rule cited each other for a five-business-day deadline neither stated; the number lived in the scope's running text, so no rule owned it.
+**Instance.** Three in one alignment pass. A foreign-connectivity design called its capability declaration "the interoperability declaration the programme scope requires (R1)" — the scope contains no such requirement, and the cited rule is the response-semantics one. A token design's authority table said the programme's governing body is "named in the programme scope"; the scope names no governing body. An anchor rule and the scope's removal rule cited each other for a five-business-day deadline neither stated; the number lived in the scope's running text, so no rule owned it.
 
 **Why the existing classes missed it.** Class 48 names a rule nobody owns when a citation points at a target that lacks it, and the wire audit resolves only the links that exist. A false attribution rides a valid link, and a restated figure with no link never enters the audit at all. The gate is link-level; the defect is claim-level.
 
@@ -1249,9 +1249,9 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 ## 98. Borrowed term with no gloss
 
-**Smell.** The document uses another design's terms — a set, a cap, a phase, a named corridor figure — and a reader holding only this document cannot tell what they mean.
+**Smell.** The document uses another design's terms — a set, a cap, a phase, a named route figure — and a reader holding only this document cannot tell what they mean.
 
-**Instance.** A contract document used "the trusted set", "the degraded-ordering caps", "a phase" and "the pilot corridor's cap" across eight sections. Every use was correct and every one required a second document.
+**Instance.** A contract document used "the trusted set", "the degraded-sequencing caps", "a phase" and "the pilot route's cap" across eight sections. Every use was correct and every one required a second document.
 
 **Why the existing classes missed it.** Class 30 covers a borrowed *claim* that must be cited. A borrowed *term* is cited correctly and still unreadable, because the citation does not define it.
 
@@ -1433,7 +1433,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A rule checks one fact and writes another, and nothing says the two happen together.
 
-**Instance.** A reversal was recorded only if its original had not yet committed, and the original was refused at commit if a record existed. Between the check and the write, the original could commit: the reversal was then recorded against a settled payment that nothing refused.
+**Instance.** A reversal was recorded only if its original had not yet committed, and the original was refused at commit if a record existed. Between the check and the write, the original could commit: the reversal was then recorded against a completed transfer that nothing refused.
 
 **Why the existing classes missed it.** Class 70 covers precedence between duties; class 26 covers an impossible mechanism. This is a race between two writes in a rule that reads as atomic because it is one sentence.
 
@@ -1447,9 +1447,9 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A citation intended for another design is written as the local document's id, so it resolves to an unrelated rule in the same file.
 
-**Instance.** A rule about what happens when a reversal meets a settled payment cited "(R11)". R11 in that document was the FX rule; the intended rule was the access design's R11 on compensating obligations. The citation audit passed — the id exists — and only a reviewer who knew both documents caught it.
+**Instance.** A rule about what happens when a reversal meets a completed transfer cited "(R1)". R1 in that document was the rate rule; the intended rule was the access design's R1 on compensating obligations. The citation audit passed — the id exists — and only a reviewer who knew both documents caught it.
 
-**Why the existing classes missed it.** The repair-order pitfall warns that a checker greps `R\d+` and misreads `CODE-Rn` in steps. This is the inverse and worse: a foreign rule written bare always resolves, so no audit can fail.
+**Why the existing classes missed it.** The repair-order pitfall warns that a checker greps `R\d+` and misreads `DOC-Rn` in steps. This is the inverse and worse: a foreign rule written bare always resolves, so no audit can fail.
 
 **Check.** For every citation, ask which document owns the rule. An id without a code prefix is this document's; if the sentence describes another design's mechanism, the prefix is missing.
 
@@ -1475,7 +1475,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** The design gains a message it *originates*, and every rule written about that interaction describes the participant's direction only: the key, the identity, the integrity, the acknowledgement and the delivery failure are all unaddressed.
 
-**Instance.** A refusal that replaced an acceptance was to be pushed to the participant. The message surface had no push, then had one with no rule; the push had no correlation, no generated `MsgId`, no integrity obligation in the reverse direction (the integrity rule covered messages participants send), and no statement of what happens when delivery fails or the acknowledgement never comes — while the sender could act on the acceptance it had been given.
+**Instance.** A refusal that replaced an acceptance was to be pushed to the participant. The message surface had no push, then had one with no rule; the push had no correlation, no generated message identifier, no integrity obligation in the reverse direction (the integrity rule covered messages participants send), and no statement of what happens when delivery fails or the acknowledgement never comes — while the sender could act on the acceptance it had been given.
 
 **Why the existing classes missed it.** Class 100 asks whether a named interaction has a message. This is the next question: whether the message, once it exists, has the properties every message in the other direction already had.
 
@@ -1529,9 +1529,9 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 ## 118. Figure label authored in an older numbering
 
-**Smell.** A figure carries rule tags (`tag: "R23"`, `lock (R23)`), and the document has been renumbered since the figure was drawn.
+**Smell.** A figure carries rule tags (`tag: "R1"`, `lock (R1)`), and the document has been renumbered since the figure was drawn.
 
-**Instance.** Two bring-your-token figures labelled the settled node `R5`. Under a mechanical pass that became `R10`, "both rails must produce the same payment for the same corridor" — a rule with nothing to do with a settlement node. The labels had been authored two renumbers earlier, so some mapped correctly (the attestation pin landed on the right rule) and one did not, which is what makes a mechanical pass so convincing.
+**Instance.** Two bring-your-token figures labelled the committed node `R2`. Under a mechanical pass that became `R3`, "both rails must produce the same payment for the same route" — a rule with nothing to do with a committed node. The labels had been authored two renumbers earlier, so some mapped correctly (the attestation pin landed on the right rule) and one did not, which is what makes a mechanical pass so convincing.
 
 **Check.** For each labelled node, read what the node does and name the rule that states it in the *current* numbering. Then compare the caption's list to the labels actually drawn: a caption that names a rule the figure does not show is the same defect from the other side. `audit_scope_align.py` reports the drawn set against the caption.
 
@@ -1541,9 +1541,9 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 ## 119. Doubled target path from a greedy rebuild
 
-**Smell.** A link's URL names its target file twice: `…/01-production-scope.md01-production-scope.md#r7`.
+**Smell.** A link's URL names its target file twice: `…/scope.mdscope.md#r7`.
 
-**Instance.** Fifty links, created in one pass by rebuilding `[SCP-Rn](../…/01-production-scope.md#rn)` from a pattern that captured `[^)#]*01-production-scope\.md`. The capture included the filename, the rebuild appended it again, and the result resolved in no renderer. Display and anchor agreed, so the consistency check passed.
+**Instance.** Fifty links, created in one pass by rebuilding `[DOC-Rn](../…/scope.md#rn)` from a pattern that captured `[^)#]*scope\.md`. The capture included the filename, the rebuild appended it again, and the result resolved in no renderer. Display and anchor agreed, so the consistency check passed.
 
 **Check.** After any programmatic URL rebuild, search for the doubled filename. Then run the whole-set lint: a path that does not resolve is the one defect a link checker does catch, which is why this class is cheap to catch and expensive to miss.
 
@@ -1553,9 +1553,9 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 ## 120. Renumber creates a self-reference
 
-**Smell.** A rule cites its own number: "the member renews under R18" inside R18, or "the alarm, the escalation and R34's halt" inside R34's successor.
+**Smell.** A rule cites its own number: "the member renews under R1" inside R1, or "the alarm, the escalation and R2's halt" inside R2's successor.
 
-**Instance.** An admission rule said the session credential "renews under R3", where R3 was the renewal rule. A regroup moved the renewal rule to R18 and the admission rule to R17, and a pass that mapped requirement bodies as well as the running text rewrote the cross-reference to `R18` — inside R17, correct — while a second pass mapped it again to the rule that used to be R18. The result cited itself and read perfectly.
+**Instance.** An admission rule said the session credential "renews under R3", where R3 was the renewal rule. A regroup moved the renewal rule to R1 and the admission rule to R4, and a pass that mapped requirement bodies as well as the running text rewrote the cross-reference to `R1` — inside R4, correct — while a second pass mapped it again to the rule that used to be R1. The result cited itself and read perfectly.
 
 **Check.** After any renumber, scan every requirement body for its own number. A self-reference is almost never intended, and it is invisible to an id-existence audit.
 
@@ -1593,17 +1593,17 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A decision table has a band, a middle case or an overlap between two limits, and the steps exercise it — but no rule states the relation that makes the band non-empty. The band exists only if the parameter someone provisions happens to sit on the right side.
 
-**Instance.** A contract had two limits on one instruction: a pilot exception's value limit and a degraded per-instruction cap. R38 answered per band — above the pilot limit, rejected; refused by the cap and at or below the limit, not settled; above the cap in normal ordering, settles — and four steps sent "an instruction above the degraded cap but at or below the exception's limit". Nothing said which limit was larger. Had the exception been recorded below the cap, the band would have been empty, the cap's not-settled answer could never have been given while the window was open, and those four steps would have been unexecutable. The same document had the mirror defect two rounds earlier: it required the limit to sit **at or below** the cap, which made a branch unreachable rather than contingent. Requiring the opposite relation, and testing it, was the fix.
+**Instance.** A contract had two limits on one instruction: a pilot exception's value limit and a degraded per-instruction cap. R1 answered per band — above the pilot limit, rejected; refused by the cap and at or below the limit, not settled; above the cap in normal ordering, settles — and four steps sent "an instruction above the degraded cap but at or below the exception's limit". Nothing said which limit was larger. Had the exception been recorded below the cap, the band would have been empty, the cap's not-transferred answer could never have been given while the window was open, and those four steps would have been unexecutable. The same document had the mirror defect two rounds earlier: it required the limit to sit **at or below** the cap, which made a branch unreachable rather than contingent. Requiring the opposite relation, and testing it, was the fix.
 
 **Check.** For every band, middle case or overlap a step exercises, find the relation that makes it reachable. If no rule states it, the step is a wish: it passes only under a provisioning nobody has required. Then ask the mirror question — does a stated invariant make any branch unreachable? A relation that closes a branch is as bad as one that leaves it empty.
 
-**Fix.** State the relation in the rule that owns the parameters, choose the direction deliberately, and say which answer each value produces in the other direction. Give it a decision row with the alternative (`a limit at or below the cap, which shadows the cap's not-settled answer during the pilot`) and a step that checks the recorded values satisfy it — provisioning that breaks the relation must fail a test, not silently disarm four others.
+**Fix.** State the relation in the rule that owns the parameters, choose the direction deliberately, and say which answer each value produces in the other direction. Give it a decision row with the alternative (`a limit at or below the cap, which shadows the cap's not-transferred answer during the pilot`) and a step that checks the recorded values satisfy it — provisioning that breaks the relation must fail a test, not silently disarm four others.
 
 ---
 
 ## 124. Two attributions merged into one clause
 
-**Smell.** A sentence cites two rules for one claim and no longer parses: "at the conversion rate that rule requires, with the rate its source and timestamp named as R32 requires". Each citation was correct on its own; the merge produced a clause that says both and states neither.
+**Smell.** A sentence cites two rules for one claim and no longer parses: "at the conversion rate that rule requires, with the rate its source and timestamp named as R1 requires". Each citation was correct on its own; the merge produced a clause that says both and states neither.
 
 **Instance.** An aggregate's conversion was attributed to the conversion-rate rule of an interface contract, which only requires a payment to name its own rate source, rate and timestamp. The rule that records the aggregate converted nothing. The sentence survived a review because every id in it resolved.
 
@@ -1617,7 +1617,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A gate requires another document to "state" something, and the owning rule states part of it — or states it only in running text. The gate reads as a formality while the claim it protects has no owner.
 
-**Instance.** A gate required the scope to record the rolling-hour aggregate "per participant across corridors together with the rule that converts it". The scope's rule bound the cap below four members and said nothing about the aggregate; the aggregate — its figures, its per-participant basis and its conversion — existed only in the scope's running text. The contract's own rule answered instructions against that aggregate, so its answer rested on running text in another document.
+**Instance.** A gate required the scope to record the rolling-hour aggregate "per participant across routes together with the rule that converts it". The scope's rule bound the cap below four members and said nothing about the aggregate; the aggregate — its figures, its per-participant basis and its conversion — existed only in the scope's running text. The contract's own rule answered instructions against that aggregate, so its answer rested on running text in another document.
 
 **Check.** For each clause of each gate, open the owning rule and find the sentence. A clause that appears only in the document's running text, a table row or a decision row is not in force: it is an orphan rule with a change request attached. Quote the sentence in the round report, or record the clause as open.
 
@@ -1663,7 +1663,7 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 ## 129. A definition that cites itself
 
-**Smell.** A glossary or Terms paragraph defines a term by pointing at "the caps this document's Terms already defines", from inside the Terms paragraph, or a rule defines a quantity as "the value the parameter table states" while the parameter table's own row says "the value R14 states".
+**Smell.** A glossary or Terms paragraph defines a term by pointing at "the caps this document's Terms already defines", from inside the Terms paragraph, or a rule defines a quantity as "the value the parameter table states" while the parameter table's own row says "the value R1 states".
 
 **Instance.** A Terms section said the two limits are "the degraded caps this document's Terms already defines" — one sentence after defining them. A reader following the pointer lands where they started.
 
@@ -1677,11 +1677,11 @@ Classes 70 to 82 come from the last two review rounds of a fifteen-round hardeni
 
 **Smell.** A gate names a rule and a change-request id, and the sibling regroup moved the rule — so the gate owns one rule while citing another, and the request id encodes the old number.
 
-**Instance.** A gate owned "ACC-R3" with `CR-ACC-3` and listed three clauses. The access design regrouped, the duplicate rule became ACC-R4, and the document's own R13 cited ACC-R4 for the one-transaction clause while the gate still named ACC-R3 — so the gate owned a rule that no longer carried the clause it was protecting.
+**Instance.** A gate owned "gate row A" with `change request A` and listed three clauses. The access design regrouped, the duplicate rule became gate row B, and the design's own rule R1 cited gate row B for the one-transaction clause while the gate still named gate row A — so the gate owned a rule that no longer carried the clause it was protecting.
 
 **Check.** After any sibling regroup, re-read every gate row: does the number in the link, the number in the request id and the rule the citing document quotes all point at one rule? Then confirm the rule still carries *every* clause the gate lists, not just the first.
 
-**Fix.** Move the gate row to the rule's new number, renumber the request with it, and record the retirement in one line under the table — `CR-ACC-3 is retired in favour of CR-ACC-4`. A change request is an external commitment; silently re-pointing the row leaves the request open against a rule nobody is changing.
+**Fix.** Move the gate row to the rule's new number, renumber the request with it, and record the retirement in one line under the table — `change request A is retired in favour of change request B`. A change request is an external commitment; silently re-pointing the row leaves the request open against a rule nobody is changing.
 
 ## 131. A grouped verification plan whose titles have drifted from their steps
 

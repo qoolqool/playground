@@ -52,7 +52,7 @@ Configuration
   experiences. If only a mean was recorded, say so.
 - **The bounding stage, not a product of stages.** If two stages are decoupled,
   end-to-end is the slower of them. Multiplying them describes nothing.
-- **The path and layer.** A path change is not a payment recovery. A tunnel
+- **The path and layer.** A path change is not a transaction recovery. A tunnel
   latency is not an end-to-end SLA.
 - **The campaign or revision.** A figure from one run set is not interchangeable
   with a figure from another when the harness changed.

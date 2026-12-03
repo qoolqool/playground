@@ -16,7 +16,7 @@ that number. This script is the back-to-back pass for that state. It checks:
   5. figure labels — the R-numbers drawn inside the delivered figures, checked
      against the rules that exist and against the caption that describes them.
 
-    python3 audit_scope_align.py 02-design [--spine 00-programme-governance/01-production-scope.md]
+    python3 audit_scope_align.py docs [--spine scope.md]
                                             [--show 20]
 
 Run from the directory that contains the design set.
@@ -30,7 +30,7 @@ import os
 import re
 import sys
 
-SPINE_DEFAULT = "00-programme-governance/01-production-scope.md"
+SPINE_DEFAULT = "scope.md"
 RULE_HEAD = re.compile(r'^#{4,6} R(\d+)[ \t]*$', re.M)
 SELF_LINK = re.compile(r'\[R(\d+)\]\(#r(\d+)\)')
 BARE_REF = re.compile(r'(?<![-A-Za-z#/0-9])R(\d+)\b')

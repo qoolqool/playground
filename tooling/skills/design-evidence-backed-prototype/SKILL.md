@@ -158,7 +158,7 @@ The full ordered wishlist, with the evidence that would close each gap, is in `r
 ## Reference files
 
 - `references/evaluation-families.md`: protocol, solution, methodology, and mixed evaluations, with claim and validity adaptations.
-- `references/network-overlay-lessons.md`: the protocol case, recurring defects, and coverage wishlist from the three-track overlay prototype.
+- `references/network-overlay-lessons.md`: the protocol case, recurring defects, and coverage wishlist from a multi-track overlay prototype.
 - `references/dlt-solution-checklist.md`: solution-specific checklist for DLT and platform prototypes.
 - `references/methodology-evaluation.md`: case, comparison, interview, coding, bias, and adoption guidance.
 - `references/templates.md`: charter, coverage matrix, evidence and failure registers, decision record, scope table, wishlist, run record, and gate checklist.

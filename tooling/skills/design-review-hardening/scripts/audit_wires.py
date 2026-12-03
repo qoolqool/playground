@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Wire closure report: every cross-document citation with its target text.
 
-A wire is a CODE-Rn citation from one design document into another. The
+A wire is a DOC-Rn citation from one design document into another. The
 citation audit proves the target id exists; it cannot prove the target carries
 the claim. That proof is a read, and this script assembles the reading list:
 each wire printed beside the sentence that cites it and the requirement it

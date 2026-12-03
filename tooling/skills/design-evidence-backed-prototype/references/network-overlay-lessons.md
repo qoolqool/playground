@@ -1,10 +1,10 @@
 # Network overlay lessons
 
-These are the concrete lessons from a three-track connectivity prototype. Use them as a checklist for a new prototype with similar requirements: several candidate technologies, a production constraint, a testbed that must produce defensible numbers, and a decision that has to survive review.
+These are the concrete lessons from a multi-track connectivity prototype. Use them as a checklist for a new prototype with similar requirements: several candidate technologies, a production constraint, a testbed that must produce defensible numbers, and a decision that has to survive review.
 
 ## What the prototype was really deciding
 
-The decision was not "which protocol is fastest". It was "which connectivity architecture can carry a three-party payment flow when neither participant controls the other's firewall". That reframing made the comparison fair:
+The decision was not "which protocol is fastest". It was "which connectivity architecture can carry a multi-party transaction flow when no participant controls another's firewall". That reframing made the comparison fair:
 
 - Every track was forced through the same lifecycle: relay first, exchange endpoint metadata, attempt a direct path, validate identity, upgrade if it worked, monitor, fall back if it degraded.
 - The relay became the baseline, not the fallback.
@@ -13,12 +13,12 @@ The decision was not "which protocol is fastest". It was "which connectivity arc
 
 A new prototype should write that reframing down before it chooses a technology.
 
-## What we wish we had discovered earlier
+## What to settle before the first campaign
 
 ### Before the first campaign
 
 1. **Write the measurement layer and triggers before the timer.**
-   Path change, first relay reply, first payment, and end-to-end completion are different events. A credential-to-connectivity requirement cannot be measured from the client command. A payment SLA cannot be measured with tunnel latency. The later correction of these frames was more expensive than writing them first.
+   Path change, first relay reply, first transaction, and end-to-end completion are different events. A credential-to-connectivity requirement cannot be measured from the client command. An end-to-end SLA cannot be measured with tunnel latency. The later correction of these frames was more expensive than writing them first.
 
 2. **Force all candidates through one lifecycle.**
    Comparing a direct-first protocol with a relay-first protocol on latency answers different questions. The lifecycle must be identical before the numbers are comparable.
@@ -76,7 +76,7 @@ A new prototype should write that reframing down before it chooses a technology.
     Two campaigns can both be real under different restart methods, connection states, or cache conditions. Quote both and say which one the decision leans on.
 
 19. **Do not compare path and payment layers.**
-    A path change is not a payment recovery. A tunnel latency is not an end-to-end SLA. This was the most repeated correction in the overlay set.
+    A path change is not a transaction recovery. A tunnel latency is not an end-to-end SLA. This was the most repeated correction in the overlay work.
 
 20. **Do not let a summary label outrun the raw log.**
     A cell labelled relay was direct on an alternate port. A proxy run labelled relay was direct. A result summary is not evidence until it agrees with the record.
@@ -96,8 +96,8 @@ Ordered by how soon the answer is needed, not by how interesting it is.
 | Gap | Why it matters | Evidence that would close it |
 | --- | --- | --- |
 | 10, 25, and 50 participants | Three peers cannot size the relay, registry, or onboarding load | Onboarding time per participant, relay throughput, registry latency, direct-path rate as count grows |
-| Two relays on separate hosts and paths | One host measures software isolation, not failure-domain isolation | Failover and payment recovery with one host or path removed |
-| Payment-level relay recovery | Path change is not payment recovery | Time to a completed payment under a relay stop, on production-shaped hosts |
+| Two relays on separate hosts and paths | One host measures software isolation, not failure-domain isolation | Failover and transaction recovery with one host or path removed |
+| Transaction-level relay recovery | Path change is not transaction recovery | Time to a completed transaction under a relay stop, on production-shaped hosts |
 | Packet loss and reorder on the relay leg | TCP head-of-line blocking is the missing failure mode | Latency and success under loss and reorder, not only delay |
 | Commercial firewall and proxy | Open-source classification is not the participant's appliance | Pilot with one participant's actual firewall and proxy policy |
 | Proxy-only participant | A configured proxy with UDP open does not test proxy-only | UDP blocked, control and data path proven through the proxy |
@@ -139,7 +139,7 @@ Ordered by how soon the answer is needed, not by how interesting it is.
 | --- | --- | --- |
 | Label drift | A cell labelled relay used a direct path | Read the path from the system, not the fault |
 | Baseline gap | A path assertion came from a run whose baseline failed | Gate the run on a successful baseline transaction |
-| Cross-layer timing | Path change compared with payment recovery | Write the layer and trigger before the timer |
+| Cross-layer timing | Path change compared with transaction recovery | Write the layer and trigger before the timer |
 | Unreached fault | A block outside the path, a proxy with UDP open | Prove reachability from counters, path, or capture |
 | Missing dependency | A route comparison without the destination service | Health-check every service the claim depends on |
 | Harness bottleneck | Capacity limited by the load generator | Measure generator headroom |

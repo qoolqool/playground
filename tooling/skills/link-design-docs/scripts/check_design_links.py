@@ -13,7 +13,7 @@ Usage:
   python check_design_links.py <design_dir> [--index ../00-reading-order.md] [--json]
 
 With no --index, README.md inside the design directory is used; if it is absent,
-00-reading-order.md beside the design directory is used (the SCDLT layout).
+00-reading-order.md beside the design directory is used (the layered layout).
 Exit code 1 when any error is found (warnings do not fail).
 """
 import argparse
@@ -37,7 +37,7 @@ RECIPROCAL = {
 
 
 def header_fields(text):
-    # YAML properties first (the SCDLT docs use them); bold lines are a fallback.
+    # YAML properties first (the docs use them); bold lines are a fallback.
     if text.startswith("---\n"):
         end = text.find("\n---\n", 4)
         if end > 0:

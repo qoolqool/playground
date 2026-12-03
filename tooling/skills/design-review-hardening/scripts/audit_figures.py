@@ -4,7 +4,7 @@
 Checks:
   1. every figure a document embeds exists on disk
   2. every requirement id in a figure caption resolves in the owning document
-     (or in the target document, when written as CODE-Rn)
+     (or in the target document, when written as DOC-Rn)
   3. every requirement id inside a figure's source candidate (cards, labels)
      resolves in the document that embeds it
 
@@ -29,7 +29,7 @@ CODED = re.compile(r"\b([A-Z]{2,4})-R(\d+)\b")
 
 
 def bare_ids(text):
-    """R numbers not already part of a CODE-Rn citation."""
+    """R numbers not already part of a DOC-Rn citation."""
     out = []
     for m in BARE.finditer(text):
         prefix = text[max(0, m.start() - 5):m.start()]

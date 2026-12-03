@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Align every citation in the set to a renumbered spine document.
 
-When the requirements spine (the production-scope document) is regrouped,
+When the requirements spine document is regrouped,
 split, inserted into or reordered, every number in the set that referred to a
 rule now refers to a different rule. Nothing fails: ids still resolve, so no
 gate reports anything, and a reviewer reads a citation that is live and wrong.
 
     python3 remap_scope_refs.py --before /tmp/spine_before.md \
-        --after 02-design/00-programme-governance/01-production-scope.md \
-        --snapshot-dir /tmp/tree_before --design-dir 02-design [--apply]
+        --after docs/scope.md \
+        --snapshot-dir /tmp/tree_before --design-dir docs [--apply]
 
 How it decides what to touch, which is the whole point:
 
@@ -33,7 +33,7 @@ import os
 import re
 import sys
 
-TARGET_NAME = "01-production-scope.md"   # replaced at run time from --after
+TARGET_NAME = "scope.md"   # replaced at run time from --after
 RULE_HEAD = re.compile(r'^#{4,6} R(\d+)[ \t]*$', re.M)
 SELF_LINK = re.compile(r'\[R(\d+)\]\(#r(\d+)\)')
 FOREIGN_LINK = re.compile(r'\[([A-Z]{2,4})-R(\d+)\]\(([^)]*?' + re.escape(TARGET_NAME) + r')#r(\d+)\)')
@@ -91,7 +91,7 @@ def remap_paragraph(text: str, mapping: dict[int, int], spine: bool) -> str:
 
     In the spine itself that is self-links ([R7](#r7)) and bare self-references
     (R7, step tags). In every other document it is only the coded ones
-    ([SCP-R7](...#r7), SCP-R7). A sibling's own bare R7 is its own rule, and
+    ([DOC-R7](...#r7), DOC-R7). A sibling's own bare R7 is its own rule, and
     remapping it renumbers a document that was not renumbered.
     """
     store: list[str] = []
@@ -139,7 +139,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--before", required=True, help="spine file before the renumber")
     ap.add_argument("--after", required=True, help="spine file after the renumber")
-    ap.add_argument("--design-dir", default="02-design")
+    ap.add_argument("--design-dir", default="docs")
     ap.add_argument("--snapshot-dir", help="the whole design tree before the renumber, for provenance")
     ap.add_argument("--threshold", type=float, default=0.97)
     ap.add_argument("--map", help="explicit old:new pairs, comma separated (22:25,23:26,...). "

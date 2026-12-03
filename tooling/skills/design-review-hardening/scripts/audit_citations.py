@@ -2,7 +2,7 @@
 """Audit requirement citations across a design doc set.
 
 Checks three things mechanically:
-  1. every CODE-Rn citation resolves to an existing requirement
+  1. every DOC-Rn citation resolves to an existing requirement
   2. every requirement is cited by at least one verification step
   3. citations whose claim text barely overlaps the target requirement are
      listed for human review (the script proves existence, not meaning)
@@ -11,7 +11,7 @@ Conventions assumed:
   * a document declares its code on a line containing '_Code: XXX'
   * requirements are '#### Rn' headings, the rule on the following line
   * verification steps are 'n. text' lines under a Verification heading
-  * cross-document citations are written CODE-Rn
+  * cross-document citations are written DOC-Rn
 
 Usage:
     python3 audit_citations.py <design-dir> [--quiet]

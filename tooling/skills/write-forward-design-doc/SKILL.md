@@ -54,7 +54,7 @@ Keep the user's header block and section vocabulary if the repo already has one.
 
 - Describe the design in present tense as a proposal ("The registrar registers each service...") and obligations as "must"/"will". The system is described by what the design requires of it.
 - Lead each section with the reason, then the mechanism. Never open with an artifact name.
-- Replace observation with requirement: "The control plane runs as a Nomad group" becomes "The control plane shares the deployment's lifecycle (R6), so it runs as a group in the same job."
+- Replace observation with requirement: "The control plane runs as a scheduler task group" becomes "The control plane shares the deployment's lifecycle (R6), so it runs as a group in the same job."
 - Present constants as parameters with a constraint: "1200-byte QUIC Initial: must fit inside the 1280-byte tunnel with headers; 1252 bytes is the known failure boundary." If the source gives no derivation, state the constraint and mark the value as chosen.
 - One tense, one stance per section. Do not alternate between "will" and "was".
 - Past tense is allowed in exactly one place: evidence cited from an earlier evaluation or an incident record, with a link to it.

@@ -6,7 +6,7 @@ subject; read the target text for the sub-claim" -- is mechanical enough to run 
 document of a set at once, which is what makes it a round-long gate rather than a
 per-document favour.
 
-For each `[CODE-Rn](path#rn)` citation it prints the citing clause, the target rule's
+For each `[DOC-Rn](path#rn)` citation it prints the citing clause, the target rule's
 opening text, the share of the clause's vocabulary the target carries, and the clause's
 terms the target does not mention. Low coverage or a long missing list is a citation to
 read; it is not a verdict, because a rule can carry a claim in words the clause does not
