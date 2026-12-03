@@ -74,3 +74,6 @@ tarball/
 tooling/scripts/load-kb-to-memory.py
 projects.yml
 tooling/skills/distill-and-index
+
+# Dev scratch workspace (gitkeep-less, see AGENTS.md)
+dev/
