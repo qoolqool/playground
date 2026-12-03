@@ -14,16 +14,22 @@ import { join } from "node:path";
 
 import {
     buildSurrogates,
+    guardRuntime,
+    installRuntimeWrap,
     ipToSurrogate,
     isSurrogate,
     loadConfig,
     newCtx,
     parseEntries,
     persistMatches,
+    RUNTIME_METHODS,
     redactText,
     surrogateToIp,
+    wrapBootLine,
     type Cfg,
+    type WrapState,
 } from "../extensions/redact-scope.ts";
+import redactScopeExtension from "../extensions/redact-scope.ts";
 
 let checks = 0;
 let failures = 0;
@@ -288,5 +294,252 @@ throws("bare .* rejected", () => parseEntries("proj | /.*/", "t"));
 
 // ===========================================================================
 
-console.log(`\n${checks} checks, ${failures} failure(s)`);
+// ===========================================================================
+// Phase 1.75 checks — runtime wrap for hookless provider calls
+// ===========================================================================
+
+
+type Any = any;
+
+class _ModelRuntime {
+    calls: string[] = [];
+    seen: Array<{ context: Any; options: Any }> = [];
+    stream(model: Any, context: Any, options: Any) {
+        this.calls.push("stream");
+        this.seen.push({ context, options });
+        return { kind: "stream-handle" };
+    }
+    streamSimple(model: Any, context: Any, options: Any) {
+        this.calls.push("streamSimple");
+        this.seen.push({ context, options });
+        return { kind: "simple-handle" };
+    }
+    complete(model: Any, context: Any, options: Any) {
+        this.calls.push("complete");
+        return this.stream(model, context, options); // the real delegation path
+    }
+    classify(model: Any, context: Any, options: Any) {
+        this.calls.push("classify");
+        this.seen.push({ context, options });
+        return Promise.resolve({ result: "classified" });
+    }
+    generateImages(model: Any, context: Any, options: Any) {
+        this.calls.push("generateImages");
+        this.seen.push({ context, options });
+        return Promise.resolve({ output: [] });
+    }
+}
+
+const wrapCfg = makeCfg(
+    [
+        "proj | playground",
+        "proj | /playground-[a-z0-9-]+/",
+        "host | x402.local",
+        "host | /[a-z0-9][a-z0-9-]*\\.(internal|corp|lan|local)(?![a-z0-9-])/",
+        "net  | 172.28.1.0/24",
+    ].join("\n"),
+);
+const wrapState = (mode: Cfg["mode"]): WrapState => ({ cfg: { ...wrapCfg, mode }, key: KEY });
+
+const chatContext = () => ({
+    systemPrompt: "repo at /lab/playground/tooling",
+    messages: [
+        { role: "user", content: "deploy playground-prod at 172.28.1.5" },
+        {
+            role: "assistant",
+            content: [
+                { type: "thinking", thinking: "check playground-staging", thinkingSignature: "OPAQUE" },
+                {
+                    type: "toolCall",
+                    id: "c1",
+                    name: "bash",
+                    arguments: { command: "ping dc01-jump.corp", path: "/lab/playground/x" },
+                },
+            ],
+        },
+    ],
+});
+
+// 1. Wrap applied to all four, shadowing the prototype.
+{
+    const runtime = new _ModelRuntime();
+    const protoStream = runtime.stream;
+    const guard = guardRuntime({ runtime });
+    check("guard passes on the real runtime shape", "runtime" in guard);
+    const result = installRuntimeWrap(runtime as unknown as Record<string, unknown>, wrapState("on"));
+    check("wrap installs all four methods", "wrapped" in result && result.wrapped.length === 4);
+    check(
+        "post-wrap descriptors differ from the prototype methods",
+        Object.getOwnPropertyDescriptor(runtime, "stream")?.value !== protoStream,
+    );
+    check(
+        "the prototype methods are untouched",
+        typeof Object.getPrototypeOf(runtime).stream === "function",
+    );
+}
+
+// 2. onPayload present -> verbatim pass-through, matcher not invoked.
+{
+    const runtime = new _ModelRuntime();
+    installRuntimeWrap(runtime as unknown as Record<string, unknown>, wrapState("on"));
+    const original = { model: null, context: chatContext(), options: { onPayload: () => undefined } };
+    const ctx = chatContext();
+    const options = { onPayload: () => undefined };
+    runtime.stream(original.model, ctx, options);
+    check("pass-through keeps the exact options object", runtime.seen[0].options === options);
+    check("pass-through does not clone the context", runtime.seen[0].context === ctx);
+    check(
+        "pass-through leaves real identifiers alone",
+        JSON.stringify(runtime.seen[0].context).includes("playground-prod"),
+    );
+}
+
+// 3. onPayload absent -> matcher runs, redacted context forwarded.
+{
+    const runtime = new _ModelRuntime();
+    installRuntimeWrap(runtime as unknown as Record<string, unknown>, wrapState("on"));
+    const ctx = chatContext();
+    runtime.stream(null, ctx, { maxTokens: 8 });
+    const sent = JSON.stringify(runtime.seen[0].context);
+    check("hookless call is redacted", !sent.includes("playground-prod") && /proj-[0-9a-f]{8}/.test(sent));
+    check("private IP in a hookless call is redacted", !sent.includes("172.28.1.5") && sent.includes("198.28.1.5"));
+    check("thinking text is redacted", !JSON.stringify(runtime.seen[0].context).includes("playground-staging"));
+    check("the caller's context is not mutated", JSON.stringify(ctx).includes("playground-prod"));
+    check(
+        "tool-call arguments are redacted",
+        !sent.includes("dc01-jump.corp") && !sent.includes("/lab/playground/x"),
+    );
+    check("thinkingSignature is left opaque", sent.includes("OPAQUE"));
+}
+
+// 4 + 5. Return types preserved: sync handles stay sync, promises stay promises.
+{
+    const runtime = new _ModelRuntime();
+    installRuntimeWrap(runtime as unknown as Record<string, unknown>, wrapState("on"));
+    const streamReturn = runtime.stream(null, chatContext(), {}) as Any;
+    const simpleReturn = runtime.streamSimple(null, chatContext(), {}) as Any;
+    const classifyReturn = runtime.classify(null, { state: {}, questions: {} }, {});
+    const imagesReturn = runtime.generateImages(null, { input: [] }, {});
+    check("stream returns a synchronous handle", !(streamReturn instanceof Promise) && streamReturn.kind === "stream-handle");
+    check("streamSimple returns a synchronous handle", !(simpleReturn instanceof Promise));
+    check("classify returns a promise", classifyReturn instanceof Promise);
+    check("generateImages returns a promise", imagesReturn instanceof Promise);
+}
+
+// 6. Idempotency: a context already carrying surrogates is byte-identical.
+{
+    const runtime = new _ModelRuntime();
+    installRuntimeWrap(runtime as unknown as Record<string, unknown>, wrapState("on"));
+    const first = chatContext();
+    runtime.stream(null, first, {});
+    const once = JSON.stringify(runtime.seen[0].context);
+
+    const second = JSON.parse(once);
+    runtime.stream(null, second, {});
+    const twice = JSON.stringify(runtime.seen[1].context);
+
+    check("re-wrapping a redacted context is byte-identical", once === twice);
+}
+
+// 7. Guard failure: a renamed method refuses the whole activation.
+{
+    class _ModelRuntimeNoStream {
+        streamSimple() {}
+        classify() {}
+        generateImages() {}
+    }
+    const wrongCtor = guardRuntime({ runtime: new _ModelRuntimeNoStream() });
+    check(
+        "guard rejects an unexpected constructor",
+        "error" in wrongCtor && wrongCtor.error.includes("runtime surface changed"),
+    );
+
+    // A class that *is* called _ModelRuntime but lost `stream`: the rename case.
+    let missing: { error: string } | { runtime: Record<string, unknown> };
+    {
+        class _ModelRuntime {
+            streamSimple() {}
+            classify() {}
+            generateImages() {}
+        }
+        missing = guardRuntime({ runtime: new _ModelRuntime() });
+    }
+    check("guard rejects a renamed/missing method", "error" in missing && missing.error.includes("missing method stream"));
+
+    // Whole-extension activation with a bad runtime: no hook, GUARD_UNAVAILABLE.
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => errors.push(args.join(" "));
+    const handlers: Record<string, (event: Any, ctx: Any) => unknown> = {};
+    const stubPi = { on: (event: string, handler: Any) => { handlers[event] = handler; } };
+    try {
+        (redactScopeExtension as Any)(stubPi);
+        handlers.session_start({}, { modelRegistry: { runtime: new _ModelRuntimeNoStream() } });
+    } finally {
+        console.error = originalError;
+    }
+    check(
+        "guard failure logs GUARD_UNAVAILABLE",
+        errors.some((line) => line.includes("GUARD_UNAVAILABLE")),
+    );
+    check("guard failure does not register the provider hook", handlers.before_provider_request === undefined);
+}
+
+// 8. Mode off: wrap installed but inert; the hook is still registered.
+{
+    const runtime = new _ModelRuntime();
+    const handlers: Record<string, (event: Any, ctx: Any) => unknown> = {};
+    const stubPi = { on: (event: string, handler: Any) => { handlers[event] = handler; } };
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+        (redactScopeExtension as Any)(stubPi);
+        handlers.session_start({}, { modelRegistry: { runtime } });
+    } finally {
+        console.error = originalError;
+    }
+    check("guard success registers the provider hook", typeof handlers.before_provider_request === "function");
+
+    // This extension instance runs in whatever PI_REDACT_MODE is set; force the
+    // wrapper's own off path deterministically instead of depending on env.
+    const offRuntime = new _ModelRuntime();
+    installRuntimeWrap(offRuntime as unknown as Record<string, unknown>, wrapState("off"));
+    offRuntime.stream(null, chatContext(), {});
+    check(
+        "off mode forwards the context untouched",
+        JSON.stringify(offRuntime.seen[0].context).includes("playground-prod"),
+    );
+}
+
+// Delegation: complete -> this.stream, wrapped once, no double redaction.
+{
+    const runtime = new _ModelRuntime();
+    installRuntimeWrap(runtime as unknown as Record<string, unknown>, wrapState("on"));
+    runtime.complete(null, chatContext(), { maxTokens: 4 });
+    check("complete delegates into the wrapped stream", runtime.calls.join(",") === "complete,stream");
+    check("delegation produces one wrapped call, not two", runtime.seen.length === 1);
+    const sent = JSON.stringify(runtime.seen[0].context);
+    const surrogates = sent.match(/(?:org|proj|host|net)-[0-9a-f]{8}/g) ?? [];
+    check(
+        "no double-wrapped surrogate from delegation",
+        !/(?:org|proj|host|net)-(?:org|proj|host|net)-/.test(sent),
+    );
+    const distinct = [...new Set(surrogates)];
+    // playground (literal, twice), playground-prod, playground-staging, dc01-jump.corp
+    check(
+        "every distinct identifier got its own surrogate",
+        distinct.length === 4 && distinct.some((s) => s.startsWith("host-")),
+        JSON.stringify(distinct),
+    );
+}
+
+// Boot status line is mode-honest.
+{
+    check("boot line names the wrapped count", wrapBootLine("on", 4).includes("4 methods wrapped"));
+    check("boot line is honest in log mode", wrapBootLine("log", 4).includes("dry-run"));
+    check("boot line is honest in off mode", wrapBootLine("off", 4).includes("not redacted"));
+    check("runtime method list matches the four terminal methods", RUNTIME_METHODS.join(",") === "stream,streamSimple,classify,generateImages");
+}
+
+console.log(`\n(final) ${checks} checks, ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

@@ -1,0 +1,128 @@
+# Redaction scope
+
+Wire-level redaction of enumerated internal identifiers (company, project,
+internal hosts, private ranges) before a request reaches the provider. The
+matcher lives in `tooling/extensions/redact-scope.ts`; this directory holds the
+tracked example config and the gates that prove the control works.
+
+Nothing here replaces an egress allowlist: redaction shrinks *what* the provider
+learns, it does not stop a steered agent from posting a secret somewhere else.
+
+## Coverage
+
+| Path | Reaches the provider through | Covered by |
+|---|---|---|
+| Agent loop | `runtime.streamSimple` with `options.onPayload` | `before_provider_request` hook |
+| Cache warmer (replays the last request with `maxTokens: 1`) | `runtime.streamSimple`, options carry `onPayload` | `before_provider_request` hook |
+| codemode `models.classify()` / `models.generateImages()` | `ctx.modelRegistry.classify` / `.generateImages` → runtime | runtime wrap (Phase 1.75) |
+| Other extensions calling `ctx.modelRegistry.*` | facade → runtime | runtime wrap (Phase 1.75) |
+| `/bug` transcript summary | `runtime.streamSimple` via `agent.streamFunction`, **no** `onPayload` | runtime wrap (Phase 1.75) |
+| `/share`, `/export` | separate HTTP paths, no extension API reaches them | **out of scope** — do not run these with real identifiers in a live session |
+| Images, screenshots, non-text content | request bodies | **out of scope** — only text is rewritten |
+| Provider training without a breach | provider policy | **out of scope** — contractual (ToS/DPA), not technical |
+
+The wrap intercepts four terminal runtime methods (`stream`, `streamSimple`,
+`classify`, `generateImages`). `complete` is not wrapped: it delegates to
+`this.stream`, so wrapping it too would redact twice. Agent-loop calls are
+passed through untouched when `onPayload` is present, which keeps the hook the
+single redaction point for them and preserves the synchronous lazy stream the
+cache warmer needs.
+
+Fail-closed: if the runtime surface does not match (`_ModelRuntime`, four
+methods on the prototype, none renamed), the extension loads inert, logs
+`GUARD_UNAVAILABLE: <reason>`, and does not register the provider hook either. A
+half-active extension that redacts the agent loop but not `/bug` would be worse
+than one that redacts nothing and says so.
+
+Upstream note: `/bug` should pass `onPayload` through its summarization
+`requestOptions`; until it does, this wrap is the only thing covering it.
+
+## Modes
+
+`PI_REDACT_MODE=off|log|on` (default `log`).
+
+| Mode | Agent loop | Hookless calls | Why |
+|---|---|---|---|
+| `off` | untouched | untouched | emergency switch |
+| `log` | logged, forwarded unredacted | logged, forwarded unredacted | **dry run** — review before trusting it |
+| `on` | redacted | redacted | production |
+
+Log-mode warnings are printed to stderr so a dry run cannot be mistaken for
+protection. `log` is the default on purpose.
+
+## Scope file
+
+Runtime file: `/project/.pi/redaction/scope.txt` (gitignored, real values).
+Tracked example: `scope.example.txt` (placeholders only — never commit real
+terms).
+
+```
+# category | pattern | flags
+org  | Acme Test Corp | case_sensitive
+proj | test-project
+proj | /test-project-[a-z0-9-]+/
+host | /[a-z0-9][a-z0-9-]*\.(internal|corp|lan|local)(?![a-z0-9-])/
+net  | 10.99.99.0/24
+```
+
+- `/pattern/flags` is a regex; anything else is a literal. For a regex the body
+  runs to the **last** slash on the line, so alternation (`(a|b)`) is legal. A
+  literal cannot contain `|`.
+- Literals: `case_sensitive` only. Regexes: `i m s u`, plus `case_sensitive` to
+  opt out of the default case-insensitivity.
+- Regex rails: 200 characters max, no nested quantifiers (`(\w+)+`), no bare
+  `\w+` / `.*`, 50 ms per request, matches shorter than four characters ignored.
+  More than 50 regexes logs a warning rather than blocking.
+- Private IPv4 (10/8, 172.16/12, 192.168/16, 100.64/10) is redacted
+  arithmetically whether or not it is listed, so `net` entries are advisory.
+
+`allow.txt` (same syntax, seeded on first boot, never overwritten) holds
+patterns that must never be redacted — currently `host.docker.internal` and
+`host.containers.internal`. An allow match protects any candidate inside it.
+
+## Surrogates
+
+Literals hash `category + term`; regex matches hash the **matched substring**, so
+`playground-prod` and `playground-dev` differ but stay stable. Eight hex chars,
+category prefix, per-category collision widening. Literal mappings are
+recomputable from the scope file; regex mappings are persisted to
+`matches.jsonl` (0600, append-only) because their reverse map is unbounded.
+
+Losing `matches.jsonl` (or the key) makes historical regex surrogates
+unmappable — the same consequence as losing the key. Mount the key read-only
+from the host so a container recreate does not orphan them.
+
+## Gates
+
+```bash
+node tooling/redaction/test.ts                 # 71 unit checks
+node tooling/redaction/replay.ts <fixtures…>   # leak + idempotency gate
+node tooling/redaction/replay.ts <fixture> --require <term>   # caller-side assertion
+```
+
+`--require` matters: the leak check can only look for terms the scope lists, so
+without it, deleting a term would silently weaken the gate instead of failing
+it. Fixtures may be provider payloads, `Context` objects, or the JSONL
+`{source:"hookless"}` dumps the wrap writes to `PI_REDACT_DUMP`.
+
+Known false-negative in the gate: a narrow regex removed from the scope can be
+masked by a broader literal that still redacts part of the same string. Require
+a string that only the regex under test catches.
+
+## Debugging
+
+- `PI_REDACT_DUMP=<path>` — append the exact payload the hook hands to the
+  provider (agent loop) and one `{source:"hookless", method, mode, payload}`
+  record per wrapped runtime call.
+- `PI_REDACT_LOG=<path>` — review log for log mode (default
+  `.pi/redaction/log.jsonl`).
+- `PI_REDACT_SCOPE`, `PI_REDACT_ALLOW`, `PI_REDACT_MATCHES`, `PI_REDACT_KEYFILE`
+  — path overrides.
+
+## Known gaps
+
+- Streaming restore: the TUI briefly shows surrogates for a message that
+  contains one, because in-hook streaming restore is not possible (pi's
+  `message_update` is notification-only). Accepted for v1.
+- Restore is Phase 2 and not implemented yet: the current extension redacts
+  outbound text only.

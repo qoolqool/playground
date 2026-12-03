@@ -347,3 +347,19 @@ prompt) shows zero `## KB Gotchas Matching This Issue` headers, zero
 31, and empty stderr. The only remaining mention of the extension was the
 image-baked `/home/tool/.pi/agent/AGENTS.md`, which is built from
 `tooling/config/agents.md`; the repo copy is fixed, so a rebuild clears it.
+
+### redact-scope covers hookless provider calls (2026-12-03)
+
+`before_provider_request` only fires when the caller passes `onPayload`, which
+`/bug`, codemode and other extensions do not. The extension now wraps the four
+terminal methods on the private `_ModelRuntime` behind `ctx.modelRegistry`
+(`stream`, `streamSimple`, `classify`, `generateImages`), passing through when
+`onPayload` is present so the hook stays the single redaction point for the
+agent loop. Full path table in `tooling/redaction/README.md`.
+
+Fail-closed: if the runtime surface does not match the expected shape the
+extension loads inert, logs `GUARD_UNAVAILABLE`, and skips registering the
+provider hook as well.
+
+Upstream issue pending: `/bug` should pass `onPayload` through its summarization
+`requestOptions`, which would remove the need for the runtime wrap on that path.

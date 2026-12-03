@@ -879,6 +879,287 @@ function logHits(cfg: Cfg, hits: Hit[]): void {
     appendFileSync(path, lines.join("\n") + "\n");
 }
 
+// --- runtime wrap: hookless provider calls --------------------------------
+//
+// The agent loop reaches the provider through `runtime.streamSimple` with
+// `options.onPayload` set, so `before_provider_request` redacts it. Four calls
+// do NOT carry onPayload — codemode's `models.classify`/`models.generateImages`,
+// other extensions' `ctx.modelRegistry.*` calls, the cache-warmer's replay, and
+// `/bug`'s transcript summary — and they bypass the hook entirely.
+//
+// All of them funnel through these four terminal methods on the private
+// `_ModelRuntime` behind `ctx.modelRegistry.runtime`, so wrapping them once
+// covers every path. Passing through when `onPayload` is present keeps the hook
+// as the single redaction point for agent-loop calls and avoids double work.
+//
+// `complete` is deliberately not wrapped: it delegates to `this.stream`, which
+// is wrapped, so wrapping it too would redact twice.
+
+export const RUNTIME_METHODS = ["stream", "streamSimple", "classify", "generateImages"] as const;
+export type RuntimeMethod = (typeof RUNTIME_METHODS)[number];
+
+const EXPECTED_RUNTIME_CONSTRUCTOR = "_ModelRuntime";
+
+export interface WrapState {
+    cfg: Cfg;
+    key: Buffer;
+}
+
+/** Fail-closed check of the surface the wrap depends on. */
+export function guardRuntime(
+    registry: unknown,
+): { runtime: Record<string, unknown> } | { error: string } {
+    const runtime = (registry as { runtime?: unknown } | undefined)?.runtime;
+    if (!runtime || typeof runtime !== "object") {
+        return { error: "ctx.modelRegistry.runtime is missing" };
+    }
+    const target = runtime as Record<string, unknown>;
+    const constructorName = (target.constructor as { name?: string } | undefined)?.name;
+    if (constructorName !== EXPECTED_RUNTIME_CONSTRUCTOR) {
+        return {
+            error:
+                `runtime surface changed: constructor is ${JSON.stringify(constructorName)}, ` +
+                `expected ${EXPECTED_RUNTIME_CONSTRUCTOR}`,
+        };
+    }
+    const proto = Object.getPrototypeOf(target) as object | null;
+    for (const name of RUNTIME_METHODS) {
+        if (typeof target[name] !== "function") return { error: `missing method ${name}` };
+        // A rename in a future pi release removes the prototype descriptor, so
+        // this is the regression guard: loud refusal, never a silent skip.
+        if (!proto || !Object.getOwnPropertyDescriptor(proto, name)) {
+            return { error: `method ${name} is not on ${EXPECTED_RUNTIME_CONSTRUCTOR}.prototype (renamed in this pi version?)` };
+        }
+    }
+    if (Object.isFrozen(target) || Object.isSealed(target)) {
+        return { error: "runtime is frozen or sealed; methods cannot be shadowed" };
+    }
+    return { runtime: target };
+}
+
+// --- request transforms for the three context shapes ---------------------
+
+function redactString(value: string, state: WrapState, ctx: Ctx, where: string, hits: Hit[]): string {
+    const result = redactText(value, state.cfg, where, ctx, state.key);
+    hits.push(...result.hits);
+    return result.out;
+}
+
+/** Redact every string value in a JSON-ish structure, keeping keys intact. */
+function redactDeep(
+    value: unknown,
+    state: WrapState,
+    ctx: Ctx,
+    where: string,
+    hits: Hit[],
+): unknown {
+    if (typeof value === "string") return redactString(value, state, ctx, where, hits);
+    if (Array.isArray(value)) {
+        return value.map((item, i) => redactDeep(item, state, ctx, `${where}[${i}]`, hits));
+    }
+    if (value && typeof value === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+            out[key] = redactDeep(item, state, ctx, `${where}.${key}`, hits);
+        }
+        return out;
+    }
+    return value;
+}
+
+/** Chat context: systemPrompt + messages (text, thinking, toolCall arguments). */
+function redactChatContext(context: unknown, state: WrapState, ctx: Ctx, hits: Hit[]): unknown {
+    const out = structuredClone(context) as Record<string, unknown>;
+    if (typeof out.systemPrompt === "string") {
+        out.systemPrompt = redactString(out.systemPrompt, state, ctx, "systemPrompt", hits);
+    }
+
+    const messages = out.messages;
+    if (Array.isArray(messages)) {
+        messages.forEach((message, i) => {
+            if (!message || typeof message !== "object") return;
+            const m = message as Record<string, unknown>;
+            const where = `messages[${i}]`;
+
+            if (typeof m.content === "string") {
+                m.content = redactString(m.content, state, ctx, `${where}.content`, hits);
+                return;
+            }
+            if (!Array.isArray(m.content)) return;
+
+            m.content.forEach((block, j) => {
+                if (!block || typeof block !== "object") return;
+                const b = block as Record<string, unknown>;
+                switch (b.type) {
+                    case "text":
+                        if (typeof b.text === "string") {
+                            b.text = redactString(b.text, state, ctx, `${where}.content[${j}].text`, hits);
+                        }
+                        break;
+                    case "thinking":
+                        // Reasoning is replayed to the provider on later turns.
+                        // thinkingSignature is an opaque encrypted blob: never touch it.
+                        if (typeof b.thinking === "string") {
+                            b.thinking = redactString(
+                                b.thinking, state, ctx, `${where}.content[${j}].thinking`, hits,
+                            );
+                        }
+                        break;
+                    case "toolCall":
+                        if (b.arguments && typeof b.arguments === "object") {
+                            b.arguments = redactDeep(
+                                b.arguments, state, ctx, `${where}.content[${j}].arguments`, hits,
+                            );
+                        }
+                        break;
+                    default:
+                        break; // image blocks are non-text: out of scope
+                }
+            });
+        });
+    }
+
+    // Tool schemas: validate only, exactly like the hook.
+    if (Array.isArray(out.tools)) {
+        out.tools.forEach((tool, i) => {
+            const fn = (tool as { function?: Record<string, unknown> } | undefined)?.function;
+            if (!fn) return;
+            for (const field of ["name", "description"] as const) {
+                const value = fn[field];
+                if (typeof value !== "string") continue;
+                const probe = redactText(value, state.cfg, `tools[${i}].${field}`, ctx, state.key);
+                if (probe.hits.length > 0) {
+                    hits.push(...probe.hits);
+                }
+            }
+        });
+    }
+
+    return out;
+}
+
+export function redactRequestFor(
+    method: RuntimeMethod,
+    context: unknown,
+    state: WrapState,
+): { value: unknown; hits: Hit[] } {
+    const ctx = newCtx(state.cfg);
+    const hits: Hit[] = [];
+
+    let value: unknown;
+    if (method === "classify") {
+        // ClassifierContext: { state, questions, images? }
+        const out = structuredClone(context) as Record<string, unknown>;
+        out.state = redactDeep(out.state, state, ctx, "state", hits);
+        out.questions = redactDeep(out.questions, state, ctx, "questions", hits);
+        value = out;
+    } else if (method === "generateImages") {
+        // ImagesContext: { input: (text|image)[] }
+        const out = structuredClone(context) as { input?: unknown };
+        if (Array.isArray(out.input)) {
+            out.input = out.input.map((block, i) => {
+                if (block && typeof block === "object" && (block as { type?: string }).type === "text") {
+                    const b = block as { type: string; text: string };
+                    const result = redactText(b.text, state.cfg, `input[${i}].text`, ctx, state.key);
+                    hits.push(...result.hits);
+                    return { ...b, text: result.out };
+                }
+                return block; // image references pass through: non-text
+            });
+        }
+        value = out;
+    } else {
+        value = redactChatContext(context, state, ctx, hits);
+    }
+
+    for (const hit of hits) hit.where = `hookless:${method}:${hit.where}`;
+    persistMatches(state.cfg, ctx);
+    return { value, hits };
+}
+
+/**
+ * Install the wrap. Returns the wrapped names, or an error that the caller must
+ * treat as GUARD_UNAVAILABLE. Fail-closed: a partial wrap is never reported as
+ * success.
+ */
+export function installRuntimeWrap(
+    runtime: Record<string, unknown>,
+    state: WrapState,
+): { wrapped: RuntimeMethod[] } | { error: string } {
+    const installed: Array<{ name: RuntimeMethod; wrapper: unknown }> = [];
+
+    for (const name of RUNTIME_METHODS) {
+        const original = (runtime[name] as (...args: unknown[]) => unknown).bind(runtime);
+
+        const wrapper = function (...args: unknown[]): unknown {
+            const options = args[2] as { onPayload?: unknown } | undefined;
+            const hookBound = options && typeof options === "object" && typeof options.onPayload === "function";
+
+            // Agent-loop calls: the hook owns redaction. Returning the original
+            // call untouched preserves the synchronous lazy stream the cache
+            // warmer needs.
+            if (hookBound) return original(...args);
+            if (state.cfg.mode === "off") return original(...args);
+
+            const { value, hits } = redactRequestFor(name, args[1], state);
+            if (hits.length === 0) {
+                dumpHookless(name, args[1], state);
+                return original(...args);
+            }
+            if (state.cfg.mode === "log") {
+                logHits(state.cfg, hits);
+                warn(
+                    `hookless ${name}(): ${hits.length} identifier(s) would be redacted, ` +
+                        `forwarded UNREDACTED (mode=log)`,
+                );
+                dumpHookless(name, args[1], state);
+                return original(...args);
+            }
+            dumpHookless(name, value, state);
+            return original(args[0], value, ...args.slice(2));
+        };
+
+        try {
+            runtime[name] = wrapper;
+        } catch (error) {
+            return { error: `cannot shadow ${name}: ${(error as Error).message}` };
+        }
+        installed.push({ name, wrapper });
+
+        const descriptor = Object.getOwnPropertyDescriptor(runtime, name);
+        if (!descriptor || descriptor.value !== wrapper) {
+            return { error: `post-wrap check failed for ${name} (shadow did not take)` };
+        }
+    }
+
+    return { wrapped: installed.map((i) => i.name) };
+}
+
+/** Append the request a hookless call would send. Provenance is in the object. */
+function dumpHookless(method: RuntimeMethod, payload: unknown, state: WrapState): void {
+    const path = process.env.PI_REDACT_DUMP;
+    if (!path) return;
+    try {
+        appendFileSync(
+            path,
+            JSON.stringify({ source: "hookless", method, mode: state.cfg.mode, payload }) + "\n",
+        );
+    } catch (error) {
+        warn(`PI_REDACT_DUMP failed: ${(error as Error).message}`);
+    }
+}
+
+/** Boot status line. Mode-honest: log mode forwards hookless calls unredacted. */
+export function wrapBootLine(mode: Mode, count: number): string {
+    const effect =
+        mode === "on"
+            ? "hookless calls redacted"
+            : mode === "log"
+              ? "hookless calls dry-run only (forwarded unredacted)"
+              : "hookless calls not redacted";
+    return `runtime wrap: ${count} methods wrapped, ${effect} (mode=${mode})`;
+}
+
 // --- extension ------------------------------------------------------------
 
 function warn(message: string): void {
@@ -889,6 +1170,8 @@ export default function (pi: ExtensionAPI) {
     let cfg: Cfg | null = null;
     let key: Buffer | null = null;
     let announced = false;
+    let hookRegistered = false;
+    let wrappedRuntimes = new WeakSet<object>();
 
     try {
         cfg = loadConfig();
@@ -899,7 +1182,7 @@ export default function (pi: ExtensionAPI) {
         cfg = null;
     }
 
-    pi.on("before_provider_request", (event) => {
+    const hookHandler = (event: { payload: unknown }) => {
         if (!cfg || !key || cfg.mode === "off" || cfg.terms.length === 0) return undefined;
 
         const { payload, hits, warnings } = redactPayload(event.payload, cfg, key);
@@ -922,6 +1205,36 @@ export default function (pi: ExtensionAPI) {
 
         dumpIfAsked(payload);
         return payload;
+    };
+
+    // Fail-closed: the runtime wrap and the hook are installed together, after
+    // the guard passes. A half-active extension (agent loop redacted, /bug not)
+    // is worse than one that redacts nothing and says so.
+    pi.on("session_start", (_event, ctx) => {
+        if (!cfg || !key) {
+            warn("GUARD_UNAVAILABLE: no scope configuration; extension inert");
+            return;
+        }
+
+        const guard = guardRuntime((ctx as { modelRegistry?: unknown }).modelRegistry);
+        if ("error" in guard) {
+            warn(`GUARD_UNAVAILABLE: ${guard.error}`);
+            return;
+        }
+
+        if (!wrappedRuntimes.has(guard.runtime)) {
+            const result = installRuntimeWrap(guard.runtime, { cfg, key });
+            if ("error" in result) {
+                warn(`GUARD_UNAVAILABLE: ${result.error}`);
+                return;
+            }
+            wrappedRuntimes.add(guard.runtime);
+            if (!hookRegistered) {
+                pi.on("before_provider_request", hookHandler);
+                hookRegistered = true;
+            }
+            warn(wrapBootLine(cfg.mode, result.wrapped.length));
+        }
     });
 }
 

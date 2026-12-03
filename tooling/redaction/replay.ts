@@ -20,8 +20,10 @@ import {
     loadConfig,
     readKey,
     redactPayload,
+    redactRequestFor,
     regexMatches,
     type Cfg,
+    type RuntimeMethod,
     type ScopeEntry,
 } from "../extensions/redact-scope.ts";
 
@@ -71,20 +73,71 @@ function matchesOf(text: string, entry: ScopeEntry): string[] {
     return out;
 }
 
-function replay(file: string, cfg: Cfg, key: Buffer): void {
-    let payload: unknown;
-    try {
-        payload = JSON.parse(readFileSync(file, "utf8"));
-    } catch (error) {
-        fail(`${file}: not valid JSON (${(error as Error).message})`);
-        return;
+type Shape = { kind: "wire"; payload: unknown } | { kind: "context"; method: RuntimeMethod; payload: unknown };
+
+/**
+ * Fixtures come in three shapes:
+ *   - provider payload (agent-loop captures): messages[] with `model` at the top
+ *   - hookless dump: {source:"hookless", method, mode, payload} where payload is a
+ *     runtime Context (`messages[]`, no `model`) or a classifier/image context
+ *   - bare Context
+ * The redaction path differs per shape, so detect it rather than assume.
+ */
+function normalise(doc: unknown): Shape {
+    const any = doc as Record<string, unknown> | null;
+    if (any && any.source === "hookless") {
+        return { kind: "context", method: (any.method as RuntimeMethod) ?? "stream", payload: any.payload };
     }
+    if (any && Array.isArray(any.messages) && typeof any.model !== "string") {
+        return { kind: "context", method: "stream", payload: doc };
+    }
+    return { kind: "wire", payload: doc };
+}
+
+function replay(file: string, cfg: Cfg, key: Buffer): void {
+    // A capture may be a single JSON document or JSONL (the hookless dump holds
+    // one record per provider call). Handle both.
+    const text = readFileSync(file, "utf8");
+    let docs: unknown[];
+    try {
+        docs = [JSON.parse(text)];
+    } catch {
+        docs = [];
+        const lines = text.split("\n");
+        for (let i = 0; i < lines.length; i += 1) {
+            const line = lines[i].trim();
+            if (!line) continue;
+            try {
+                docs.push(JSON.parse(line));
+            } catch (error) {
+                fail(`${file}:${i + 1}: not valid JSON (${(error as Error).message})`);
+                return;
+            }
+        }
+    }
+    docs.forEach((doc, i) => replayDoc(doc, docs.length > 1 ? `${file}#${i + 1}` : file, cfg, key));
+}
+
+function replayDoc(doc: unknown, file: string, cfg: Cfg, key: Buffer): void {
+    const shape = normalise(doc);
+    // Context-shaped fixtures skip the wire walk: redactRequestFor is the same
+    // transform the runtime wrap applies.
+    const payload = shape.kind === "context" ? shape.payload : doc;
 
     console.log(`\n=== replay: ${file} ===`);
 
     const before = JSON.stringify(payload);
-    const { payload: redacted, hits, warnings } = redactPayload(payload, cfg, key);
+    const outcome =
+        shape.kind === "context"
+            ? (() => {
+                  const r = redactRequestFor(shape.method, payload, { cfg, key });
+                  return { payload: r.value, hits: r.hits, warnings: [] as string[] };
+              })()
+            : redactPayload(payload, cfg, key);
+    const { hits, warnings } = outcome;
+    const redacted = outcome.payload;
     const after = JSON.stringify(redacted);
+    console.log(`  shape: ${shape.kind}${shape.kind === "context" ? `:${shape.method}` : ""}`);
 
     try {
         JSON.parse(after);
@@ -93,7 +146,10 @@ function replay(file: string, cfg: Cfg, key: Buffer): void {
         fail(`rewritten payload is not valid JSON: ${(error as Error).message}`);
     }
 
-    const twice = redactPayload(redacted, cfg, key);
+    const twice =
+        shape.kind === "context"
+            ? { hits: redactRequestFor(shape.method, redacted, { cfg, key }).hits }
+            : redactPayload(redacted, cfg, key);
     if (twice.hits.length === 0) pass("second pass finds nothing to redact (idempotent)");
     else fail(`second pass redacted ${twice.hits.length} more item(s)`);
 
