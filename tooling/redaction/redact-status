@@ -1,0 +1,5 @@
+#!/bin/sh
+# One-shot redaction status report. See README.md, section "redact-status".
+# There is no task runner in this repo (no justfile/Makefile), so this shim is
+# the equivalent of `just redact-status`.
+exec node "$(dirname "$0")/status.ts" "$@"

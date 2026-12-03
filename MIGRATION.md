@@ -363,3 +363,23 @@ provider hook as well.
 
 Upstream issue pending: `/bug` should pass `onPayload` through its summarization
 `requestOptions`, which would remove the need for the runtime wrap on that path.
+
+### redact-scope M5: operator docs, status command, end-to-end verification (2026-12-03)
+
+- Design record: `tooling/redaction/design.md` carries a status header stating that
+  the implementation is authoritative (8-hex surrogates, category column, regex
+  support, runtime wrap, TypeScript restorer, belt in `tool_result` only). It lives
+  beside the code because `docs/` is gitignored in this repo.
+- Operator docs completed in `tooling/redaction/README.md`: coverage table, non-goals,
+  scope format and rails, allowlist, log-mode workflow, the coverage-gap reading of
+  `safety_belt` rewrites, known gaps, key rotation, `redact-status`.
+- `tooling/redaction/status.ts` plus a `redact-status` shim (there is no justfile or
+  Makefile in this repo) prints mode, scope/key/matches state, log time range,
+  per-context counts, coverage-gap signals and the top surrogates.
+- Known gaps recorded: bash write targets are not scanned (exact surrogates in
+  `bash.command` are restored pre-execution; constructed ones evade both layers);
+  `toolCall.arguments` in the session JSONL still hold surrogates by design;
+  `tool_result` content is emitted pre-rewrite; the belt fires only in `on` mode.
+- End-to-end verification: one `on`-mode session across four turns (KB lookup, file
+  edit, skill use, truncated write) with wire dumps, on-disk files, transcript,
+  router log and safety-belt log all asserted.
