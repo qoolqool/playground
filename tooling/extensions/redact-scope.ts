@@ -1149,6 +1149,96 @@ function dumpHookless(method: RuntimeMethod, payload: unknown, state: WrapState)
     }
 }
 
+// --- restore wiring (Phase 2b) --------------------------------------------
+//
+// Restore fires only in `on` mode: in `log` the provider never saw surrogates
+// (the payload went out unredacted) and in `off` nothing was redacted, so there
+// is nothing to put back. Restoring in those modes would rewrite text the
+// provider never changed.
+
+function logRestoreWarning(entry: Record<string, unknown>): void {
+    const path = process.env.PI_REDACT_LOG ?? DEFAULT_LOG_PATH;
+    try {
+        mkdirSync(dirname(path), { recursive: true });
+        appendFileSync(
+            path,
+            JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n",
+        );
+    } catch (error) {
+        warn(`restore warning log failed: ${(error as Error).message}`);
+    }
+}
+
+/** message_end payload: restore assistant text blocks, leave thinking alone. */
+export function restoreAssistantMessage(
+    message: unknown,
+    map: Map<string, string>,
+    log: (entry: Record<string, unknown>) => void = logRestoreWarning,
+): { message: unknown; changed: boolean } {
+    const m = message as
+        | { role?: string; content?: Array<Record<string, unknown>> }
+        | null
+        | undefined;
+    if (!m || m.role !== "assistant" || !Array.isArray(m.content)) {
+        return { message, changed: false };
+    }
+
+    let changed = false;
+    const content = m.content.map((block) => {
+        // Thinking is replayed to the provider for multi-turn continuity, with a
+        // signature over its bytes. Restoring it would corrupt that signature,
+        // and the user does not need restored reasoning.
+        if (!block || block.type !== "text" || typeof block.text !== "string") return block;
+        const detail = restoreTextDetailed(block.text, map);
+        detail.derived.forEach((d) =>
+            log({ context: "message_end", derived: d.span, position: d.offset }),
+        );
+        if (detail.restored === block.text) return block;
+        changed = true;
+        return { ...block, text: detail.restored };
+    });
+
+    return { message: changed ? { ...(message as object), content } : message, changed };
+}
+
+/** tool_call payload: restore every string value, in place, keys untouched. */
+export function restoreToolInput(
+    input: unknown,
+    map: Map<string, string>,
+    toolName: string,
+    log: (entry: Record<string, unknown>) => void = logRestoreWarning,
+): { input: unknown; restoredFields: string[] } {
+    const restoredFields: string[] = [];
+
+    const walk = (node: unknown, path: string): unknown => {
+        if (typeof node === "string") {
+            const detail = restoreTextDetailed(node, map);
+            detail.derived.forEach((d) =>
+                log({ context: "tool_call", tool: toolName, path, derived: d.span }),
+            );
+            if (detail.restored !== node) restoredFields.push(path || "(root)");
+            return detail.restored;
+        }
+        if (Array.isArray(node)) {
+            for (let i = 0; i < node.length; i += 1) {
+                node[i] = walk(node[i], `${path}[${i}]`);
+            }
+            return node;
+        }
+        if (node && typeof node === "object") {
+            const record = node as Record<string, unknown>;
+            for (const key of Object.keys(record)) {
+                record[key] = walk(record[key], path ? `${path}.${key}` : key);
+            }
+            return node;
+        }
+        return node;
+    };
+
+    const result = walk(input, "");
+    return { input: result, restoredFields };
+}
+
 /** Boot status line. Mode-honest: log mode forwards hookless calls unredacted. */
 export function wrapBootLine(mode: Mode, count: number): string {
     const effect =
@@ -1216,10 +1306,28 @@ export interface RestoreResult {
     derived: string[];
 }
 
+export interface DerivedSpan {
+    span: string;
+    /** character offset of the span in the input text */
+    offset: number;
+}
+
+export interface RestoreDetail {
+    restored: string;
+    derived: DerivedSpan[];
+}
+
 export function restoreText(text: string, map: Map<string, string>): RestoreResult {
+    const detail = restoreTextDetailed(text, map);
+    return { restored: detail.restored, derived: detail.derived.map((d) => d.span) };
+}
+
+/** Same scan, but derived spans keep their offsets so warnings can point at a
+ *  position instead of a bare string. */
+export function restoreTextDetailed(text: string, map: Map<string, string>): RestoreDetail {
     if (!text) return { restored: text, derived: [] };
 
-    const derived: string[] = [];
+    const derived: DerivedSpan[] = [];
     let out = "";
     let cursor = 0;
 
@@ -1265,7 +1373,7 @@ export function restoreText(text: string, map: Map<string, string>): RestoreResu
             continue;
         }
 
-        derived.push(raw);
+        derived.push({ span: raw, offset: start });
     }
 
     out += text.slice(cursor);
@@ -1293,7 +1401,7 @@ export default function (pi: ExtensionAPI) {
     let cfg: Cfg | null = null;
     let key: Buffer | null = null;
     let announced = false;
-    let hookRegistered = false;
+    let handlersRegistered = false;
     let wrappedRuntimes = new WeakSet<object>();
 
     try {
@@ -1352,9 +1460,36 @@ export default function (pi: ExtensionAPI) {
                 return;
             }
             wrappedRuntimes.add(guard.runtime);
-            if (!hookRegistered) {
+            if (!handlersRegistered) {
+                handlersRegistered = true;
                 pi.on("before_provider_request", hookHandler);
-                hookRegistered = true;
+
+                // Restore: only in `on` mode. In `log` the provider saw real
+                // values (payload forwarded unredacted) and in `off` nothing was
+                // redacted, so restoring would rewrite text the provider never
+                // changed.
+                pi.on("message_end", (event) => {
+                    if (!cfg || cfg.mode !== "on") return undefined;
+                    const { message, changed } = restoreAssistantMessage(
+                        (event as { message?: unknown }).message,
+                        cfg.fromSurrogate,
+                    );
+                    return changed ? { message } : undefined;
+                });
+
+                pi.on("tool_call", (event) => {
+                    if (!cfg || cfg.mode !== "on") return undefined;
+                    const e = event as { input?: unknown; toolName?: string };
+                    const { input } = restoreToolInput(
+                        e.input,
+                        cfg.fromSurrogate,
+                        String(e.toolName ?? "unknown"),
+                    );
+                    // The walker mutates in place; the assignment is belt and
+                    // braces for a runtime that swaps the input object.
+                    e.input = input;
+                    return undefined;
+                });
             }
             warn(wrapBootLine(cfg.mode, result.wrapped.length));
         }

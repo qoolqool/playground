@@ -25,6 +25,8 @@ import {
     persistMatches,
     RUNTIME_METHODS,
     redactText,
+    restoreAssistantMessage,
+    restoreToolInput,
     restoreText,
     surrogateToIp,
     wrapBootLine,
@@ -635,6 +637,136 @@ expectRestore("adjacent tokens", `${PROJ} ${HOST}`, `${PROJ_REAL} ${HOST_REAL}`)
 // Bonus: markup folded *inside* the token (model emphasis mid-token).
 expectRestore("noise inside token", "proj-`2a39a57f`", `${PROJ_REAL}\``);
 expectRestore("unicode hyphen inside token", "proj\u20112a39a57f", PROJ_REAL);
+
+// ===========================================================================
+// Phase 2b — restore wiring (message_end / tool_call)
+// ===========================================================================
+
+const wiringMap = new Map<string, string>([[PROJ, PROJ_REAL], [HOST, HOST_REAL]]);
+
+// message_end: text blocks restored, thinking untouched, transcript value is the
+// returned message.
+{
+    const warnings: Array<Record<string, unknown>> = [];
+    const message = {
+        role: "assistant",
+        content: [
+            { type: "text", text: `deployed ${PROJ} to ${HOST}` },
+            { type: "thinking", thinking: `considered ${PROJ}`, thinkingSignature: "SIG" },
+            { type: "toolCall", id: "c1", name: "bash", arguments: { command: `ping ${HOST}` } },
+        ],
+    };
+    const { message: out, changed } = restoreAssistantMessage(message, wiringMap, (e) => warnings.push(e));
+    const content = (out as { content: Array<Record<string, unknown>> }).content;
+    check("message_end restores assistant text", content[0].text === `deployed ${PROJ_REAL} to ${HOST_REAL}`);
+    check("message_end leaves thinking untouched", content[1].thinking === `considered ${PROJ}`);
+    check("message_end keeps the thinking signature", content[1].thinkingSignature === "SIG");
+    check("message_end leaves toolCall arguments to the tool_call hook", (content[2].arguments as { command: string }).command === `ping ${HOST}`);
+    check("message_end reports the transcript value as changed", changed === true);
+    check("message_end does not warn when nothing is derived", warnings.length === 0);
+}
+
+// message_end: derived spans warn with a position, and never rewrite the text.
+{
+    const warnings: Array<Record<string, unknown>> = [];
+    const message = { role: "assistant", content: [{ type: "text", text: `broken ${"proj-2a39"} tail` }] };
+    const { message: out, changed } = restoreAssistantMessage(message, wiringMap, (e) => warnings.push(e));
+    check("message_end does not rewrite a derived span", (out as { content: Array<{ text: string }> }).content[0].text === "broken proj-2a39 tail");
+    check("message_end reports no change for derived-only text", changed === false);
+    check("message_end warns with context and offset", warnings.length === 1 && warnings[0].context === "message_end" && warnings[0].derived === "proj-2a39" && warnings[0].position === 7);
+}
+
+// tool_call walker: every enumerated field path is covered.
+{
+    const warnings: Array<Record<string, unknown>> = [];
+    const input = {
+        read: { path: `/lab/${PROJ}` },
+        write: { path: `/lab/${HOST}.txt`, content: `content ${PROJ}` },
+        edit: {
+            path: `/lab/${PROJ}`,
+            edits: [
+                { oldText: `old ${PROJ}`, newText: `new ${HOST}` },
+                { oldText: `second ${HOST}`, newText: `plain` },
+            ],
+        },
+        bash: { command: `curl ${HOST}` },
+    };
+    // Each enumerated path is exercised through the tool it belongs to.
+    const cases: Array<[string, Record<string, unknown>, string[]]> = [
+        ["read", { path: `/lab/${PROJ}` }, ["path"]],
+        ["write", { path: `/lab/${HOST}.txt`, content: `content ${PROJ}` }, ["path", "content"]],
+        ["edit", { path: `/lab/${PROJ}`, edits: [{ oldText: `a ${PROJ}`, newText: `b ${HOST}` }] }, ["path", "edits[0].oldText", "edits[0].newText"]],
+        ["bash", { command: `curl ${HOST}` }, ["command"]],
+    ];
+    let allCovered = true;
+    for (const [tool, toolInput, expected] of cases) {
+        const result = restoreToolInput(toolInput, wiringMap, tool, (e) => warnings.push(e));
+        const covered = expected.every((p) => result.restoredFields.includes(p));
+        if (!covered) {
+            allCovered = false;
+            console.error(`  ${tool}: restored ${JSON.stringify(result.restoredFields)}, expected ${JSON.stringify(expected)}`);
+        }
+    }
+    check(
+        "tool_call walker covers all five enumerated field paths",
+        allCovered,
+    );
+
+    const deep = restoreToolInput(input, wiringMap, "edit", () => {});
+    const flat = JSON.stringify(deep.input);
+    check(
+        "walker restores nested strings (edits[] included)",
+        !flat.includes(PROJ) && !flat.includes(HOST) && flat.includes(PROJ_REAL),
+    );
+    check(
+        "walker leaves keys untouched",
+        Object.keys((deep.input as { read: object }).read)[0] === "path",
+    );
+}
+
+// tool_call: derived spans warn with tool + path and do not alter the input.
+{
+    const warnings: Array<Record<string, unknown>> = [];
+    const input = { path: "/lab/x", edits: [{ oldText: "proj-2a39", newText: "ok" }] };
+    const { input: out } = restoreToolInput(input, wiringMap, "edit", (e) => warnings.push(e));
+    check("derived span is not rewritten in tool input", (out as typeof input).edits[0].oldText === "proj-2a39");
+    check(
+        "derived warning names tool and argument path",
+        warnings.length === 1 &&
+            warnings[0].tool === "edit" &&
+            warnings[0].path === "edits[0].oldText" &&
+            warnings[0].derived === "proj-2a39",
+    );
+}
+
+// Mode gating: log and off leave message_end and tool_call untouched.
+{
+    const handlers: Record<string, (event: Any, ctx: Any) => unknown> = {};
+    const stubPi = { on: (event: string, handler: Any) => { handlers[event] = handler; } };
+    const runtime = new _ModelRuntime();
+    const savedMode = process.env.PI_REDACT_MODE;
+    const savedError = console.error;
+    console.error = () => {};
+    try {
+        for (const mode of ["log", "off"]) {
+            process.env.PI_REDACT_MODE = mode;
+            for (const key of Object.keys(handlers)) delete handlers[key];
+            (redactScopeExtension as Any)(stubPi);
+            handlers.session_start({}, { modelRegistry: { runtime: new _ModelRuntime() } });
+
+            const message = { role: "assistant", content: [{ type: "text", text: `deploy ${PROJ}` }] };
+            const msgResult = handlers.message_end({ message }, {}) as Any;
+            check(`mode=${mode}: message_end leaves the text untouched`, msgResult === undefined || msgResult.message?.content[0].text === `deploy ${PROJ}`);
+
+            const input = { command: `ping ${HOST}` };
+            const callResult = handlers.tool_call({ input, toolName: "bash" }, {}) as Any;
+            check(`mode=${mode}: tool_call leaves the input untouched`, input.command === `ping ${HOST}` && callResult === undefined);
+        }
+    } finally {
+        process.env.PI_REDACT_MODE = savedMode;
+        console.error = savedError;
+    }
+}
 
 console.log(`\n(final) ${checks} checks, ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

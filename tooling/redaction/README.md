@@ -153,6 +153,32 @@ Known noise: a bare prefix followed by whitespace or punctuation (`proj-`,
 the alternative — not detecting prefix-only spans — would miss a real truncation
 class.
 
+Two limits worth stating plainly:
+
+- **Key rotation invalidates historical surrogates in the transcript.** Anything
+  minted under an old key no longer maps, so the restorer reports those spans as
+  derived and never guesses a replacement.
+- **A surrogate split across a line break will not restore.** The scanner does
+  not reassemble whitespace inside tokens, because doing so would let it swallow
+  neighbouring words.
+
+### Wiring
+
+Restore runs only in `on` mode. In `log` the provider saw real values (the
+payload went out unredacted) and in `off` nothing was redacted, so there is
+nothing to put back.
+
+| Hook | What it touches | Returns |
+|---|---|---|
+| `message_end` | assistant `text` blocks only — `thinking` is left alone because the provider replays it with a signature over its bytes | a replacement `message` (this is what the transcript persists) |
+| `tool_call` | every string value in `event.input`, recursively, keys untouched | nothing; the input is mutated in place before the tool runs |
+
+Derived spans are logged, never rewritten: `message_end` records
+`{context, derived, position}`, `tool_call` records
+`{context, tool, path, derived}`. A tool still executes when its arguments
+contain a derived span — the safety belt that catches the written file is a
+separate step (M4).
+
 ## Known gaps
 
 - Streaming restore: the TUI briefly shows surrogates for a message that
