@@ -34,12 +34,16 @@ import { createHmac, randomBytes } from "node:crypto";
 import {
     appendFileSync,
     chmodSync,
+    chownSync,
     existsSync,
     mkdirSync,
     readFileSync,
+    realpathSync,
+    renameSync,
+    statSync,
     writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -1156,6 +1160,188 @@ function dumpHookless(method: RuntimeMethod, payload: unknown, state: WrapState)
 // is nothing to put back. Restoring in those modes would rewrite text the
 // provider never changed.
 
+// --- M4 safety belt: post-write scan --------------------------------------
+//
+// tool_call restores every string in a write/edit input before the tool runs, so
+// an exact surrogate cannot reach a file through those tools in `on` mode. The
+// belt exists for what restore cannot do: a surrogate-shaped span with no map
+// entry (a truncation, hex from a lost key) still lands on disk. Rewriting an
+// exact match here means tool_call missed it — treat a rewrite entry as a
+// coverage-gap signal, not a routine event.
+
+export type BeltAction =
+    | "clean"
+    | "rewrote"
+    | "warned"
+    | "skipped_outside_scope"
+    | "skipped_binary"
+    | "skipped_non_utf8"
+    | "skipped_missing";
+
+export interface BeltResult {
+    path: string;
+    action: BeltAction;
+    rewrote: number;
+    warned: number;
+    bytesChanged: number;
+}
+
+const BELT_ROOTS = ["/workspace", "/project"];
+
+function withinScope(realPath: string): boolean {
+    return BELT_ROOTS.some(
+        (root) => realPath === root || realPath.startsWith(`${root}/`),
+    );
+}
+
+/**
+ * Read back a file a tool just wrote and repair exact surrogates.
+ * Never throws: every failure becomes a logged action.
+ */
+export function applySafetyBelt(
+    rawPath: string,
+    map: Map<string, string>,
+    options: {
+        cwd: string;
+        log: (entry: Record<string, unknown>) => void;
+        allow?: ScopeEntry[];
+    },
+): BeltResult {
+    const { cwd, log, allow = [] } = options;
+    const resolved = isAbsolute(rawPath) ? rawPath : resolve(cwd, rawPath);
+    const record = (
+        action: BeltAction,
+        extra: Record<string, unknown> = {},
+    ): BeltResult => {
+        log({ context: "safety_belt", path: resolved, action, ...extra });
+        return {
+            path: resolved,
+            action,
+            rewrote: (extra.rewrote as number) ?? 0,
+            warned: (extra.warned as number) ?? 0,
+            bytesChanged: (extra.bytes_changed as number) ?? 0,
+        };
+    };
+
+    let realPath: string;
+    try {
+        realPath = realpathSync(resolved);
+    } catch {
+        return record("skipped_missing");
+    }
+
+    // Read first, so an out-of-scope file still reports what it holds.
+    let buffer: Buffer;
+    try {
+        buffer = readFileSync(realPath);
+    } catch {
+        return record("skipped_missing");
+    }
+
+    const inScope = withinScope(realPath);
+
+    if (buffer.includes(0)) {
+        return record("skipped_binary", { path: realPath });
+    }
+
+    let text: string;
+    try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch {
+        return record("skipped_non_utf8", { path: realPath });
+    }
+
+    const hasBom = buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
+    if (hasBom) text = `\ufeff${text}`;
+
+    const { exact, derived } = findSurrogates(text, map, allow);
+
+    if (!inScope) {
+        const sample = exact[0]?.surrogate ?? derived[0]?.span;
+        if (!sample) return { path: realPath, action: "clean", rewrote: 0, warned: 0, bytesChanged: 0 };
+        return record("skipped_outside_scope", { path: realPath, surrogate: sample });
+    }
+
+    if (exact.length === 0 && derived.length === 0) {
+        return { path: realPath, action: "clean", rewrote: 0, warned: 0, bytesChanged: 0 };
+    }
+
+    for (const span of derived) {
+        log({ context: "safety_belt", path: realPath, action: "warned", derived: span.span });
+    }
+
+    let bytesChanged = 0;
+    if (exact.length > 0) {
+        let out = "";
+        let cursor = 0;
+        for (const hit of exact.sort((a, b) => a.offset - b.offset)) {
+            out += text.slice(cursor, hit.offset) + hit.real;
+            cursor = hit.offset + hit.surrogate.length;
+            bytesChanged +=
+                Buffer.byteLength(hit.real, "utf8") - Buffer.byteLength(hit.surrogate, "utf8");
+            log({
+                context: "safety_belt",
+                path: realPath,
+                action: "rewrote",
+                surrogate: hit.surrogate,
+                real: hit.real,
+            });
+        }
+        out += text.slice(cursor);
+
+        try {
+            const stat = statSync(realPath);
+            const mode = stat.mode & 0o777;
+            const tmp = `${realPath}.redact-${process.pid}-${Date.now()}.tmp`;
+            writeFileSync(tmp, out, { encoding: "utf8", mode });
+            chmodSync(tmp, mode);
+            if (typeof process.getuid === "function" && process.getuid() === 0) {
+                try {
+                    chownSync(tmp, stat.uid, stat.gid);
+                } catch (error) {
+                    log({
+                        context: "safety_belt",
+                        path: realPath,
+                        action: "skipped_chown",
+                        reason: (error as Error).message,
+                    });
+                }
+            } else if (stat.uid !== process.getuid?.()) {
+                log({
+                    context: "safety_belt",
+                    path: realPath,
+                    action: "skipped_chown",
+                    reason: "not root; ownership left to the rename",
+                });
+            }
+            renameSync(tmp, realPath);
+        } catch (error) {
+            log({
+                context: "safety_belt",
+                path: realPath,
+                action: "skipped_write_failed",
+                reason: (error as Error).message,
+            });
+        }
+    }
+
+    log({
+        context: "safety_belt",
+        path: realPath,
+        rewrote: exact.length,
+        warned: derived.length,
+        bytes_changed: bytesChanged,
+    });
+
+    return {
+        path: realPath,
+        action: exact.length > 0 ? "rewrote" : "warned",
+        rewrote: exact.length,
+        warned: derived.length,
+        bytesChanged,
+    };
+}
+
 function logRestoreWarning(entry: Record<string, unknown>): void {
     const path = process.env.PI_REDACT_LOG ?? DEFAULT_LOG_PATH;
     try {
@@ -1174,6 +1360,7 @@ export function restoreAssistantMessage(
     message: unknown,
     map: Map<string, string>,
     log: (entry: Record<string, unknown>) => void = logRestoreWarning,
+    allow: ScopeEntry[] = [],
 ): { message: unknown; changed: boolean } {
     const m = message as
         | { role?: string; content?: Array<Record<string, unknown>> }
@@ -1189,7 +1376,7 @@ export function restoreAssistantMessage(
         // signature over its bytes. Restoring it would corrupt that signature,
         // and the user does not need restored reasoning.
         if (!block || block.type !== "text" || typeof block.text !== "string") return block;
-        const detail = restoreTextDetailed(block.text, map);
+        const detail = restoreTextDetailed(block.text, map, allow);
         detail.derived.forEach((d) =>
             log({ context: "message_end", derived: d.span, position: d.offset }),
         );
@@ -1207,12 +1394,13 @@ export function restoreToolInput(
     map: Map<string, string>,
     toolName: string,
     log: (entry: Record<string, unknown>) => void = logRestoreWarning,
+    allow: ScopeEntry[] = [],
 ): { input: unknown; restoredFields: string[] } {
     const restoredFields: string[] = [];
 
     const walk = (node: unknown, path: string): unknown => {
         if (typeof node === "string") {
-            const detail = restoreTextDetailed(node, map);
+            const detail = restoreTextDetailed(node, map, allow);
             detail.derived.forEach((d) =>
                 log({ context: "tool_call", tool: toolName, path, derived: d.span }),
             );
@@ -1317,25 +1505,42 @@ export interface RestoreDetail {
     derived: DerivedSpan[];
 }
 
-export function restoreText(text: string, map: Map<string, string>): RestoreResult {
-    const detail = restoreTextDetailed(text, map);
+export function restoreText(
+    text: string,
+    map: Map<string, string>,
+    allow: ScopeEntry[] = [],
+): RestoreResult {
+    const detail = restoreTextDetailed(text, map, allow);
     return { restored: detail.restored, derived: detail.derived.map((d) => d.span) };
 }
 
 /** Same scan, but derived spans keep their offsets so warnings can point at a
  *  position instead of a bare string. */
-export function restoreTextDetailed(text: string, map: Map<string, string>): RestoreDetail {
-    if (!text) return { restored: text, derived: [] };
+export interface TokenHit {
+    start: number;
+    end: number;
+    /** the span exactly as it appears in the text */
+    raw: string;
+    /** category word without the separator, as written (case preserved) */
+    prefix: string;
+    /** hex digits with markup noise stripped */
+    hex: string;
+    /** normalized lookup key: lowercase category + lowercase hex */
+    key: string;
+}
 
-    const derived: DerivedSpan[] = [];
-    let out = "";
-    let cursor = 0;
-
+/**
+ * One scanner for both the restorer and the safety belt, so a boundary rule
+ * change cannot make them disagree about what a surrogate span is.
+ */
+export function scanTokens(text: string): TokenHit[] {
+    const hits: TokenHit[] = [];
     RESTORE_PREFIX.lastIndex = 0;
     let match: RegExpExecArray | null;
+
     while ((match = RESTORE_PREFIX.exec(text)) !== null) {
         const start = match.index;
-        const prefix = match[0].slice(0, -1); // without the dash
+        const prefix = match[0].slice(0, -1); // without the separator
 
         // Left boundary: `xproj-…` is part of a longer identifier, not a token.
         if (start > 0 && RESTORE_BINDING.test(text[start - 1])) continue;
@@ -1360,24 +1565,91 @@ export function restoreTextDetailed(text: string, map: Map<string, string>): Res
         // Right boundary: `proj-2a39a57fzz` continues into a word.
         if (i < text.length && RESTORE_BINDING.test(text[i])) continue;
 
-        const raw = text.slice(start, i);
-        const real = map.get(`${prefix.toLowerCase()}-${hex.toLowerCase()}`);
+        hits.push({
+            start,
+            end: i,
+            raw: text.slice(start, i),
+            prefix,
+            hex,
+            key: `${prefix.toLowerCase()}-${hex.toLowerCase()}`,
+        });
+    }
 
-        if (real !== undefined && hex.length >= 8) {
+    return hits;
+}
+
+export function restoreTextDetailed(
+    text: string,
+    map: Map<string, string>,
+    allow: ScopeEntry[] = [],
+): RestoreDetail {
+    if (!text) return { restored: text, derived: [] };
+
+    const derived: DerivedSpan[] = [];
+    let out = "";
+    let cursor = 0;
+
+    for (const token of scanTokens(text)) {
+        if (isAllowlisted(token.raw, allow)) continue;
+        const real = map.get(token.key);
+        if (real !== undefined && token.hex.length >= 8) {
             // Preserve a capitalized leading letter from the surrogate.
-            const value = /^[A-Z]$/.test(prefix.charAt(0))
+            const value = /^[A-Z]$/.test(token.prefix.charAt(0))
                 ? real.charAt(0).toUpperCase() + real.slice(1)
                 : real;
-            out += text.slice(cursor, start) + value;
-            cursor = i;
+            out += text.slice(cursor, token.start) + value;
+            cursor = token.end;
             continue;
         }
-
-        derived.push({ span: raw, offset: start });
+        derived.push({ span: token.raw, offset: token.start });
     }
 
     out += text.slice(cursor);
     return { restored: out, derived };
+}
+
+/** A surrogate span is allowlisted when an allow entry names it: a literal
+ *  compared case-insensitively, or a regex that matches it. Only the token text
+ *  is tested, so the usual "allow proj-2a39a57f verbatim" case works without
+ *  reaching into the matcher. */
+export function isAllowlisted(raw: string, allow: ScopeEntry[] = []): boolean {
+    if (allow.length === 0) return false;
+    return allow.some((entry) => {
+        if (entry.kind === "literal") {
+            return entry.caseSensitive
+                ? entry.pattern === raw
+                : entry.pattern.toLowerCase() === raw.toLowerCase();
+        }
+        try {
+            const re = new RegExp(`^(?:${entry.pattern})$`, entry.flags.replace(/[gy]/g, ""));
+            return re.test(raw);
+        } catch {
+            return false;
+        }
+    });
+}
+
+/** Classify every surrogate-shaped span in a text. The safety belt uses this to
+ *  rewrite exact matches and warn on everything else. */
+export function findSurrogates(
+    text: string,
+    map: Map<string, string>,
+    allow: ScopeEntry[] = [],
+): { exact: Array<{ surrogate: string; real: string; offset: number }>; derived: DerivedSpan[] } {
+    const exact: Array<{ surrogate: string; real: string; offset: number }> = [];
+    const derived: DerivedSpan[] = [];
+
+    for (const token of scanTokens(text)) {
+        if (isAllowlisted(token.raw, allow)) continue;
+        const real = map.get(token.key);
+        if (real !== undefined && token.hex.length >= 8) {
+            exact.push({ surrogate: token.raw, real, offset: token.start });
+        } else {
+            derived.push({ span: token.raw, offset: token.start });
+        }
+    }
+
+    return { exact, derived };
 }
 
 /** Convenience: restore and report derived spans through a callback. */
@@ -1402,6 +1674,7 @@ export default function (pi: ExtensionAPI) {
     let key: Buffer | null = null;
     let announced = false;
     let handlersRegistered = false;
+    let sessionCwd = process.cwd();
     let wrappedRuntimes = new WeakSet<object>();
 
     try {
@@ -1442,6 +1715,7 @@ export default function (pi: ExtensionAPI) {
     // the guard passes. A half-active extension (agent loop redacted, /bug not)
     // is worse than one that redacts nothing and says so.
     pi.on("session_start", (_event, ctx) => {
+        if (typeof ctx?.cwd === "string") sessionCwd = ctx.cwd;
         if (!cfg || !key) {
             warn("GUARD_UNAVAILABLE: no scope configuration; extension inert");
             return;
@@ -1473,6 +1747,8 @@ export default function (pi: ExtensionAPI) {
                     const { message, changed } = restoreAssistantMessage(
                         (event as { message?: unknown }).message,
                         cfg.fromSurrogate,
+                        logRestoreWarning,
+                        cfg.allow,
                     );
                     return changed ? { message } : undefined;
                 });
@@ -1484,10 +1760,38 @@ export default function (pi: ExtensionAPI) {
                         e.input,
                         cfg.fromSurrogate,
                         String(e.toolName ?? "unknown"),
+                        logRestoreWarning,
+                        cfg.allow,
                     );
                     // The walker mutates in place; the assignment is belt and
                     // braces for a runtime that swaps the input object.
                     e.input = input;
+                    return undefined;
+                });
+
+                // M4: after a file-writing tool finishes, read back what it wrote.
+                // Only write/edit expose a target path; bash is a documented gap.
+                pi.on("tool_result", (event) => {
+                    if (!cfg || cfg.mode !== "on") return undefined;
+                    const e = event as {
+                        toolName?: string;
+                        input?: Record<string, unknown>;
+                        isError?: boolean;
+                    };
+                    if (e.isError) return undefined;
+                    if (e.toolName !== "write" && e.toolName !== "edit") return undefined;
+                    const target = e.input?.path;
+                    if (typeof target !== "string" || !target) return undefined;
+
+                    try {
+                        applySafetyBelt(target, cfg.fromSurrogate, {
+                            cwd: sessionCwd,
+                            log: logRestoreWarning,
+                            allow: cfg.allow,
+                        });
+                    } catch (error) {
+                        warn(`safety belt failed on ${target}: ${(error as Error).message}`);
+                    }
                     return undefined;
                 });
             }

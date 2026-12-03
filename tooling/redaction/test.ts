@@ -8,9 +8,17 @@
  */
 
 import { createHmac } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import {
     buildSurrogates,
@@ -25,6 +33,8 @@ import {
     persistMatches,
     RUNTIME_METHODS,
     redactText,
+    applySafetyBelt,
+    findSurrogates,
     restoreAssistantMessage,
     restoreToolInput,
     restoreText,
@@ -761,6 +771,152 @@ const wiringMap = new Map<string, string>([[PROJ, PROJ_REAL], [HOST, HOST_REAL]]
             const input = { command: `ping ${HOST}` };
             const callResult = handlers.tool_call({ input, toolName: "bash" }, {}) as Any;
             check(`mode=${mode}: tool_call leaves the input untouched`, input.command === `ping ${HOST}` && callResult === undefined);
+        }
+    } finally {
+        process.env.PI_REDACT_MODE = savedMode;
+        console.error = savedError;
+    }
+}
+
+// ===========================================================================
+// Phase 3b — M4 safety belt
+// ===========================================================================
+
+// The belt only touches /workspace and /project, so rewrite tests must live
+// inside that scope. mkdtemp keeps them unique; the directory is left behind
+// deliberately (it is scratch space under dev/).
+const M4_DIR = "/workspace/dev/m4-unit";
+
+function tmpFile(name: string, content: string | Buffer): string {
+    mkdirSync(M4_DIR, { recursive: true });
+    const dir = mkdtempSync(join(M4_DIR, "case-"));
+    const file = join(dir, name);
+    writeFileSync(file, content);
+    return file;
+}
+
+// Exact match: direct call to the belt, crafted file (acceptance case 3).
+{
+    const entries: Array<Record<string, unknown>> = [];
+    const file = tmpFile("exact.txt", `alpha ${PROJ} omega\n`);
+    const dir = file.slice(0, file.lastIndexOf("/"));
+    chmodSync(file, 0o640);
+    const before = statSync(file);
+
+    const result = applySafetyBelt(file, wiringMap, {
+        cwd: dir,
+        log: (e) => entries.push(e),
+    });
+
+    const after = readFileSync(file, "utf8");
+    const afterStat = statSync(file);
+    check("belt rewrites an exact surrogate", after === `alpha ${PROJ_REAL} omega\n`);
+    check("belt reports the byte delta", result.bytesChanged === PROJ_REAL.length - PROJ.length && result.rewrote === 1);
+    check("belt preserves mode", (afterStat.mode & 0o777) === (before.mode & 0o777));
+    check(
+        "belt preserves ownership or records skipped_chown",
+        afterStat.uid === before.uid && afterStat.gid === before.gid,
+    );
+    check(
+        "belt logs rewrote + summary",
+        entries.some((e) => e.action === "rewrote" && e.surrogate === PROJ && e.real === PROJ_REAL) &&
+            entries.some((e) => e.rewrote === 1 && e.warned === 0 && e.bytes_changed === result.bytesChanged),
+    );
+}
+
+// Multiple occurrences, mixed exact + derived, and byte preservation of CRLF/BOM.
+{
+    const original = `\ufeffline1 ${PROJ}\r\nline2 ${PROJ} and proj-2a39\r\nline3 ${HOST}\r\n`;
+    const file = tmpFile("mixed.txt", original);
+    const dir = file.slice(0, file.lastIndexOf("/"));
+    const entries: Array<Record<string, unknown>> = [];
+
+    const result = applySafetyBelt(file, wiringMap, { cwd: dir, log: (e) => entries.push(e) });
+    const after = readFileSync(file, "utf8");
+
+    check("belt rewrites all exact matches in one pass", result.rewrote === 3 && result.warned === 1);
+    check("belt preserves BOM and CRLF", after.startsWith("\ufeff") && after.includes("\r\n") && !after.includes("\n\n"));
+    check("belt leaves the derived span untouched", after.includes("proj-2a39"));
+    check(
+        "belt warns on the derived span with the path",
+        entries.some((e) => e.action === "warned" && e.derived === "proj-2a39"),
+    );
+    check("belt summary counts rewrites and warnings", entries.some((e) => e.rewrote === 3 && e.warned === 1));
+    check(
+        "belt reports a byte delta consistent with the rewrites",
+        result.bytesChanged === 2 * (PROJ_REAL.length - PROJ.length) + (HOST_REAL.length - HOST.length),
+    );
+}
+
+// Outside scope: warn, never rewrite (acceptance case 6 mechanism). This file
+// must live outside the belt's roots, so it is deliberately NOT in M4_DIR.
+{
+    const outsideDir = mkdtempSync(join(tmpdir(), "m4-outside-"));
+    const file = join(outsideDir, "outside.txt");
+    writeFileSync(file, `${PROJ}\n`);
+    const entries: Array<Record<string, unknown>> = [];
+    const result = applySafetyBelt(file, wiringMap, { cwd: tmpdir(), log: (e) => entries.push(e) });
+    check("belt skips files outside /workspace and /project", result.action === "skipped_outside_scope");
+    check("belt leaves the out-of-scope file untouched", readFileSync(file, "utf8") === `${PROJ}\n`);
+    check(
+        "belt logs the skip with the offending surrogate",
+        entries.some((e) => e.action === "skipped_outside_scope" && e.surrogate === PROJ),
+    );
+}
+
+// Binary and non-UTF-8 skip paths.
+{
+    const binary = tmpFile("blob.bin", Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, PROJ.charCodeAt(0)]));
+    const entriesA: Array<Record<string, unknown>> = [];
+    const resultA = applySafetyBelt(binary, wiringMap, { cwd: dirname(binary), log: (e) => entriesA.push(e) });
+    check("belt skips binary files", resultA.action === "skipped_binary");
+    check("belt leaves the binary untouched", readFileSync(binary).includes(0));
+
+    const latin = tmpFile("latin1.txt", Buffer.concat([Buffer.from([0xff, 0xfe, 0x81]), Buffer.from(PROJ, "utf8")]));
+    const entriesB: Array<Record<string, unknown>> = [];
+    const resultB = applySafetyBelt(latin, wiringMap, { cwd: dirname(latin), log: (e) => entriesB.push(e) });
+    check("belt skips non-UTF-8 files", resultB.action === "skipped_non_utf8");
+    check("belt leaves the non-UTF-8 file untouched", readFileSync(latin).length === 3 + PROJ.length);
+}
+
+// Allowlist override (Decision 2): an allowlisted surrogate is neither restored
+// nor rewritten.
+{
+    const allowEntries = parseEntries(`proj | ${PROJ}`, "allow-test");
+    const found = findSurrogates(`${PROJ} and ${HOST}`, wiringMap, allowEntries);
+    check(
+        "allowlisted surrogate is excluded from belt scanning",
+        found.exact.length === 1 && found.exact[0].surrogate === HOST,
+    );
+    const restored = restoreText(`${PROJ}`, wiringMap, allowEntries);
+    check("allowlisted surrogate is not restored", restored.restored === PROJ);
+}
+
+// Mode gating for the belt handler: log and off never fire it.
+{
+    const savedMode = process.env.PI_REDACT_MODE;
+    const savedError = console.error;
+    console.error = () => {};
+    try {
+        for (const mode of ["log", "off"]) {
+            const handlers: Record<string, (event: Any, ctx: Any) => unknown> = {};
+            process.env.PI_REDACT_MODE = mode;
+            process.env.PI_REDACT_LOG = join(mkdtempSync(join(tmpdir(), "m4log-")), "log.jsonl");
+            (redactScopeExtension as Any)({
+                on: (event: string, handler: Any) => { handlers[event] = handler; },
+            });
+            handlers.session_start({}, { modelRegistry: { runtime: new _ModelRuntime() }, cwd: tmpdir() });
+
+            const file = tmpFile(`mode-${mode}.txt`, `${PROJ}\n`);
+            handlers.tool_result(
+                { toolName: "write", input: { path: file, content: `${PROJ}\n` }, isError: false },
+                {},
+            );
+            const logged = existsSync(process.env.PI_REDACT_LOG)
+                ? readFileSync(process.env.PI_REDACT_LOG, "utf8")
+                : "";
+            check(`mode=${mode}: safety belt does not fire`, readFileSync(file, "utf8") === `${PROJ}\n`);
+            check(`mode=${mode}: no safety_belt log entry`, !logged.includes("safety_belt"));
         }
     } finally {
         process.env.PI_REDACT_MODE = savedMode;
