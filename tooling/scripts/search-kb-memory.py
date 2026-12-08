@@ -1,47 +1,70 @@
 #!/usr/bin/env python3
-"""Run the knowledgebase vector search (search-kb Tier 1).
+"""Search this context's knowledgebase vector index.
 
-Thin pass-through to the submodule implementation so the documented path
-`python3 /project/tooling/scripts/search-kb-memory.py` stays stable.
+Baseline context reads `/project/.agent/agentdb.sqlite3`; a mounted project reads
+`/workspace/.agent/agentdb.sqlite3`. `python3 tooling/scripts/kb_paths.py` prints
+which one applies.
 
-The submodule script owns the behaviour: argument parsing, the `--context`
-interpolation (0.7 * query + 0.3 * context) and the exact-term boost. This file
-only forwards argv, replays stdout/stderr, and returns the same exit code. It
-runs as a real file rather than a symlink so a submodule pointer change or a
-fresh checkout cannot leave a dangling target.
+The implementation lives in the `skill-marketplace` submodule and pins `DB_PATH`
+to `/project/...` at module level. This wrapper imports it, overrides `DB_PATH`,
+and calls `search()`. Ranking, the exact-term boost and the `--context`
+interpolation stay in the submodule. Only the argument parser is mirrored here,
+because the submodule's parser sits under its `if __name__ == "__main__"` guard.
 """
-import subprocess
+from __future__ import annotations
+
+import argparse
+import importlib.util
 import sys
 from pathlib import Path
 
-REAL_SCRIPT = Path(
-    "/project/tooling/skill-marketplace/plugins/distill-rag-bridge/"
-    "skills/search-kb/search-kb-memory.py"
-)
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from kb_paths import db_path, skill_impl  # noqa: E402
+
+SKILL = skill_impl("search-kb")
+REAL = SKILL / "search-kb-memory.py" if SKILL else None
+
+
+def load_impl(path: Path):
+    spec = importlib.util.spec_from_file_location("search_kb_impl", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"ERROR: cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def main() -> int:
-    if not REAL_SCRIPT.is_file():
-        print(f"ERROR: search implementation not found: {REAL_SCRIPT}", file=sys.stderr)
-        print(
-            "  Run: git submodule update --init tooling/skill-marketplace",
-            file=sys.stderr,
-        )
+    if REAL is None or not REAL.is_file():
+        print("ERROR: the search-kb skill is not available.", file=sys.stderr)
+        print("  Skills come from a private repo cloned into the checkout:", file=sys.stderr)
+        print("    git clone <private-skills-url> /project/agent-skills", file=sys.stderr)
+        print("  Check: python3 tooling/scripts/kb_paths.py skills", file=sys.stderr)
         return 1
 
-    try:
-        proc = subprocess.run(
-            [sys.executable, str(REAL_SCRIPT)] + sys.argv[1:],
-            capture_output=True,
-            text=True,
-        )
-    except OSError as exc:  # pragma: no cover - missing interpreter or permissions
-        print(f"ERROR: could not run {REAL_SCRIPT}: {exc}", file=sys.stderr)
+    parser = argparse.ArgumentParser(
+        description="Search this context's knowledgebase vector index."
+    )
+    parser.add_argument("query", nargs="+", help="Natural language query")
+    parser.add_argument("-n", "--namespace", help="Filter to namespace")
+    parser.add_argument("-l", "--limit", type=int, default=5, help="Number of results (default: 5)")
+    parser.add_argument("--context", help="Context text or @filepath for re-ranking")
+    args = parser.parse_args()
+
+    db = db_path()
+    if not db.is_file():
+        print(f"ERROR: no index at {db}", file=sys.stderr)
+        print("  Build it: python3 tooling/scripts/load-kb-to-memory.py", file=sys.stderr)
+        print("  Paths:    python3 tooling/scripts/kb_paths.py", file=sys.stderr)
         return 1
 
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
-    return proc.returncode
+    module = load_impl(REAL)
+    module.DB_PATH = db
+    ctx = module.load_context(args.context) if args.context else None
+    module.search(" ".join(args.query), args.namespace, args.limit, ctx)
+    return 0
 
 
 if __name__ == "__main__":

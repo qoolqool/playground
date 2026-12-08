@@ -1,6 +1,0 @@
-tier: read-only
-intents:
-  - "help with operations planning and process design"
-  - "plan headcount and vendor capacity"
-  - "how should we scale the operations team"
-  - "align engineering and support processes"

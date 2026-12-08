@@ -48,6 +48,7 @@ resolve_project_path() {
 FORCE_REBUILD=false
 PULL_IMAGE=false
 SETUP_CENTRAL_KB=true
+CENTRAL_KB_EXPLICIT=false
 QUICKSTART=false
 STOP_REQUESTED=false
 PROJECT_NAME=""
@@ -55,7 +56,7 @@ PROJECT_NAME=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -f|--force) FORCE_REBUILD=true; shift ;;
-        -k|--setup-central-kb) SETUP_CENTRAL_KB=true; shift ;;
+        -k|--setup-central-kb) SETUP_CENTRAL_KB=true; CENTRAL_KB_EXPLICIT=true; shift ;;
         --no-central-kb) SETUP_CENTRAL_KB=false; shift ;;
         -p|--pull) PULL_IMAGE=true; shift ;;
         -q|--quickstart) QUICKSTART=true; shift ;;
@@ -143,23 +144,29 @@ if [ "$SETUP_CENTRAL_KB" = true ]; then
         touch .central-kb-ready
         echo "Created .central-kb-ready marker"
     else
-        if [ -f .gitmodules ]; then
-            git submodule update --init tooling/central-kb 2>/dev/null || true
-        fi
-
+        # No submodule fetch here. A checkout either has central-kb or it does
+        # not, and the container works without shared knowledge.
         CENTRAL_KB_DIR=""
         if [ -f "tooling/central-kb/docker-compose.yml" ]; then
             CENTRAL_KB_DIR="tooling/central-kb"
-            echo "Found central-kb at $CENTRAL_KB_DIR/ (submodule)"
+            echo "Found central-kb at $CENTRAL_KB_DIR/"
         elif [ -f "../central-kb/docker-compose.yml" ]; then
             CENTRAL_KB_DIR="../central-kb"
             echo "Found central-kb at $CENTRAL_KB_DIR/ (sibling)"
         else
-            echo "Error: central-kb not found."
-            echo "  Clone to ../central-kb/:  git clone https://github.com/qoolqool/central-kb ../central-kb"
-            echo "  Or init submodule:        git submodule update --init tooling/central-kb"
-            exit 1
+            if [ "$CENTRAL_KB_EXPLICIT" = true ]; then
+                echo "Error: -k was requested but central-kb is not present."
+                echo "  Clone it to ../central-kb/: git clone <central-kb-url> ../central-kb"
+                echo "  Or run without -k to skip the central KB."
+                exit 1
+            fi
+            echo "central-kb not found; continuing without the shared knowledge base."
+            echo "  Local distill, validate and search still work."
+            SETUP_CENTRAL_KB=false
         fi
+    fi
+
+    if [ "$SETUP_CENTRAL_KB" = true ] && [ -n "$CENTRAL_KB_DIR" ]; then
 
         echo "Starting central-kb services (embed-server, tooling-central)..."
         (cd "$CENTRAL_KB_DIR" && $DOCKER compose up -d embed-server tooling-central)
@@ -227,11 +234,8 @@ elif ! $DOCKER image inspect scraper-tooling:latest &>/dev/null; then
 fi
 
 if [ "$NEEDS_BUILD" = true ]; then
-    # Ensure submodules are initialized before building
-    if [ -f .gitmodules ]; then
-      echo "Initializing git submodules..."
-      git submodule update --init --recursive
-    fi
+    # No submodule initialisation here. The image is built from this checkout
+    # only, so a missing or private submodule cannot block a build.
 
     if [ "$PULL_IMAGE" = true ]; then
         echo "Pulling prebuilt image from GHCR..."
@@ -312,6 +316,14 @@ if ! $DOCKER ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
     ENV_FILE_FLAGS=()
     if [ -f "$SCRIPT_DIR/.env" ]; then
         ENV_FILE_FLAGS=(--env-file "$SCRIPT_DIR/.env")
+    fi
+
+    # Custom skills are a clone inside the checkout at agent-skills/. Nothing to
+    # mount: the entrypoint installs them from there, or reports their absence.
+    if [ -d "$SCRIPT_DIR/agent-skills/skills" ]; then
+        echo "  skills    ← agent-skills/ ($(ls -1 "$SCRIPT_DIR/agent-skills/skills" | wc -l | tr -d ' ') skills)"
+    else
+        echo "  skills    ← none (clone the private skills repo into agent-skills/)"
     fi
 
     $DOCKER run -d --name "$CONTAINER_NAME" \

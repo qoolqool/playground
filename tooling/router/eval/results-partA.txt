@@ -1,19 +1,15 @@
 arm: A (name + description)
-prompts: prompts.jsonl sha256=0dbf50cc4c86ee6ddaf87aa2c0647db3da5fe817f6473ca7adec1bfb623811dc
-catalog: 31 skills
+prompts: prompts.jsonl sha256=bf74c2cf768072bc95341e20c38adff3e772f97f9a812e99d07daa7f8a50b3eb
+catalog: 30 skills
 cases: 50 (40 single, 10 multi)
-recall@5 (any expected): 45/50 = 0.900
-recall@5 (all expected): 43/50 = 0.860
-top-1:                   40/50 = 0.800
-MRR:                    0.842
-  single: any 36/40 = 0.900, all 36/40 = 0.900
-  multi: any 9/10 = 0.900, all 7/10 = 0.700
+recall@5 (any expected): 47/50 = 0.940
+recall@5 (all expected): 44/50 = 0.880
+top-1:                   39/50 = 0.780
+MRR:                    0.838
+  single: any 37/40 = 0.925, all 37/40 = 0.925
+  multi: any 10/10 = 1.000, all 7/10 = 0.700
 
-misses: 5  safely empty=3  safely wrong=1  confidently wrong=1
-
-[s25] confidently wrong (best overlap 0.5)  turn this report into a slide deck
-  expected:  ['ppt-master']  overlap={'ppt-master': 0.0}
-  retrieved: ['report-writing-for-ceo', 'archify', 'evidence-backed-report-review', 'dsr-academic-writer', 'benchmark-test']
+misses: 3  safely empty=3  safely wrong=0  confidently wrong=0
 
 [s30] safely empty (best overlap 0.0)  what did we decide about the socket isolation last month
   expected:  ['search-kb']  overlap={'search-kb': 0.0}
@@ -21,12 +17,8 @@ misses: 5  safely empty=3  safely wrong=1  confidently wrong=1
 
 [s31] safely empty (best overlap 0.14)  look up past troubleshooting notes for connection refused
   expected:  ['search-kb']  overlap={'search-kb': 0.0}
-  retrieved: ['review-design-article', 'systematic-troubleshooting', 'quality-gates', 'benchmark-test', 'write-forward-design-doc']
+  retrieved: ['write-forward-design-doc', 'systematic-troubleshooting', 'quality-gates']
 
-[s33] safely empty (best overlap 0.2)  should we enter this market or focus on the current product
+[s33] safely empty (best overlap 0.0)  should we enter this market or focus on the current product
   expected:  ['strategy-advisor']  overlap={'strategy-advisor': 0.0}
-  retrieved: ['report-writing-for-ceo', 'review-design-article', 'design-evidence-backed-prototype']
-
-[m04] safely wrong (best overlap 0.43)  turn the design doc into slides and make the text less AI-sounding
-  expected:  ['ppt-master', 'humanizer']  overlap={'ppt-master': 0.14, 'humanizer': 0.14}
-  retrieved: ['link-design-docs', 'write-forward-design-doc', 'caveman', 'dsr-academic-writer', 'design-review-hardening']
+  retrieved: []

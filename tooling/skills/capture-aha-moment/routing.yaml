@@ -1,5 +1,0 @@
-tier: write
-intents:
-  - "record this insight before we lose it"
-  - "capture the root cause we just found"
-  - "save this mental model shift to the knowledge base"

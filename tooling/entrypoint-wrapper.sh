@@ -1,135 +1,65 @@
 #!/bin/bash
 set -e
 
-# --- Git Submodule Initialization ---
-# Always run from /project (playground root) regardless of -w flag
+# --- Working directory ---
+# Always run from the baseline checkout regardless of the -w flag. No git
+# operation happens here: the container does not require submodule content, and
+# a private checkout may not have the credentials to fetch it.
 cd /project
-echo "Initializing git submodules..."
-git submodule update --init --recursive || echo "⚠ git submodule update skipped (non-fatal)"
 
 # --- Ownership Fix ---
 echo "Fixing /project permissions..."
 sudo chown -R tool:tool /project 2>/dev/null || true
 
-# --- Knowledge Pipeline Symlinks ---
-# Create symlinks from tooling/scripts/ and tooling/skills/ into the
-# skill-marketplace submodule. These are NOT tracked in git to avoid
-# dangling symlinks on fresh clones. They're created at container start
-# after submodule init ensures targets exist.
-
-# Cleanup: Remove global skill-marketplace plugins that conflict with project submodule
-# This prevents "skill collision" warnings when the same plugin exists in both locations
-GLOBAL_MARKETPLACE="$HOME/.local/share/skill-marketplace/plugins"
-PROJECT_MARKETPLACE="/project/tooling/skill-marketplace/plugins"
-
-if [ -d "$PROJECT_MARKETPLACE" ] && [ -d "$GLOBAL_MARKETPLACE" ]; then
-  for plugin_dir in "$PROJECT_MARKETPLACE"/*/; do
-    if [ -d "$plugin_dir" ]; then
-      plugin_name=$(basename "$plugin_dir")
-      global_plugin="$GLOBAL_MARKETPLACE/$plugin_name"
-      if [ -d "$global_plugin" ]; then
-        rm -rf "$global_plugin"
-        echo "Removed conflicting global plugin: $global_plugin"
-      fi
-    fi
-  done
-fi
-
-# Cleanup: Remove old symlinks in skill-marketplace (created by pi install)
-MARKETPLACE_SKILLS="/project/tooling/skill-marketplace/plugins/distill-rag-bridge/skills"
-if [ -d "$MARKETPLACE_SKILLS" ]; then
-  for skill_dir in "$MARKETPLACE_SKILLS"/*/; do
-    if [ -d "$skill_dir" ]; then
-      skill_name=$(basename "$skill_dir")
-      # Remove symlinks inside skill directories (circular or pointing elsewhere)
-      for link in "$skill_dir$skill_name" "$skill_dir"*.py; do
-        if [ -L "$link" ]; then
-          rm -f "$link"
-          echo "Removed symlink from skill-marketplace: $link"
-        fi
-      done
-    fi
-  done
-fi
-
-SCRIPT_SYMLINKS=(
-  "load-kb-to-memory.py:../skills/distill-and-index/load-kb-to-memory.py"
-)
-for entry in "${SCRIPT_SYMLINKS[@]}"; do
-  name="${entry%%:*}"
-  target="${entry#*:}"
-  if [ ! -e "/project/tooling/scripts/$name" ]; then
-    ln -sf "$target" "/project/tooling/scripts/$name"
-    echo "Created symlink: tooling/scripts/$name -> $target"
-  fi
-done
-
-SKILL_SYMLINKS=(
-  "search-kb:../skill-marketplace/plugins/distill-rag-bridge/skills/search-kb"
-  "distill-and-index:../skill-marketplace/plugins/distill-rag-bridge/skills/distill-and-index"
-)
-for entry in "${SKILL_SYMLINKS[@]}"; do
-  name="${entry%%:*}"
-  target="${entry#*:}"
-  if [ ! -e "/project/tooling/skills/$name" ]; then
-    ln -sf "$target" "/project/tooling/skills/$name"
-    echo "Created symlink: tooling/skills/$name -> $target"
-  fi
-done
-
-# --- Pi Skills Bootstrap ---
-# Symlink tooling/skills/ into .pi/skills/ so agent skills survive fresh clones.
-# .pi/ is gitignored, so these symlinks are recreated on every container start.
-# New skills can be installed at runtime via:
-#   ./tooling/scripts/install-skill.sh <github-url>|<local-path>
-SKILLS_SRC="/project/tooling/skills"
+# --- Skills ---
+# Custom skills are a private repo cloned into the checkout at
+# <repo>/agent-skills (gitignored here). Both consumers are served from it:
+#   1. pi, which discovers skills in .pi/skills   -> symlinked below
+#   2. the skill router, which reads <repo>/agent-skills/skills directly
+# A missing clone is a supported state: no custom skills, nothing fails.
+SKILLS_ROOT="${SKILLS_DIR:-/project/agent-skills}"
 SKILLS_DST="/project/.pi/skills"
 
-# Cleanup: Remove ALL symlinks inside skill directories (circular or otherwise)
-# These are created by pi install and cause "skill collision" warnings
-# Run cleanup TWICE: before and after bootstrap to catch runtime-created symlinks
-cleanup_circular_symlinks() {
-  local src_dir="$1"
-  if [ -d "$src_dir" ]; then
-    for skill_dir in "$src_dir"/*/; do
-      if [ -d "$skill_dir" ]; then
-        skill_name=$(basename "$skill_dir")
-        # Remove circular symlink (skill_name -> parent dir)
-        circular_link="$skill_dir$skill_name"
-        if [ -L "$circular_link" ]; then
-          rm -f "$circular_link"
-          echo "Removed circular symlink: $circular_link"
-        fi
-        # Remove any other symlinks in skill directory root (including hidden)
-        for link in "$skill_dir"* "$skill_dir".*; do
-          if [ -L "$link" ] && [ "$(basename "$link")" != "." ] && [ "$(basename "$link")" != ".." ]; then
-            rm -f "$link"
-            echo "Removed symlink from skill directory: $link"
-          fi
-        done
-      fi
-    done
-  fi
+install_skills() {
+  local src="$1"
+  local name
+  name=$(basename "$src")
+  ln -sfn "$src" "$SKILLS_DST/$name"
+  installed=$((installed + 1))
 }
 
-# Pre-cleanup: remove any existing circular symlinks from previous runs
-cleanup_circular_symlinks "$SKILLS_SRC"
-rm -rf "$SKILLS_DST"
-
-if [ -d "$SKILLS_SRC" ]; then
+installed=0
+if [ -d "$SKILLS_ROOT/skills" ]; then
+  rm -rf "$SKILLS_DST"
   mkdir -p "$SKILLS_DST"
-  for skill_dir in "$SKILLS_SRC"/*/; do
-    if [ -d "$skill_dir" ]; then
-      skill_name=$(basename "$skill_dir")
-      ln -sf "$skill_dir" "$SKILLS_DST/$skill_name"
-    fi
+  for d in "$SKILLS_ROOT"/skills/*/; do
+    [ -d "$d" ] && install_skills "${d%/}"
   done
-  synced=$(ls -1d "$SKILLS_DST"/*/ 2>/dev/null | wc -l | tr -d ' ')
-  echo "Bootstrapped $synced pi skills from tooling/skills/"
+  # Older plugin layout, kept working for checkouts that still use it.
+  for d in "$SKILLS_ROOT"/plugins/*/skills/*/; do
+    [ -d "$d" ] && install_skills "${d%/}"
+  done
+  echo "Installed $installed skills for pi from $SKILLS_ROOT/skills"
+  echo "Router catalogue: $SKILLS_ROOT/skills"
+else
+  echo "No custom skills: nothing at $SKILLS_ROOT/skills"
+  echo "  Clone the private skills repo there to enable them:"
+  echo "    git clone <private-skills-url> /project/agent-skills"
 fi
 
-# Post-cleanup: remove any circular symlinks that pi may have created at runtime
-cleanup_circular_symlinks "$SKILLS_SRC"
+# tooling/scripts/load-kb-to-memory.py is a tracked wrapper, not a symlink. It
+# resolves the knowledgebase and index for the current context (see
+# tooling/scripts/kb_paths.py) and calls the skill implementation with those
+# paths. Do not recreate the old symlink here: writing through it would edit the
+# submodule instead of this repo.
+
+# Link every skill in the mounted clone into tooling/skills, which is where the
+# router and the .pi/skills seeding step look. Marketplace layout, flat layout,
+# and a bare directory of skills all work. Absolute targets, because the source
+# lives outside the repo. A missing source is not an error.
+# Retired: the router reads agent-skills/skills directly and .pi/skills is
+# symlinked below, so populating tooling/skills only added tracked-looking
+# symlinks to the checkout. tooling/skills now holds README.md and nothing else.
 
 # --- Cross-Project Skills Bridge ---
 # When --project is used, /workspace points to a different directory than /project.
@@ -296,10 +226,20 @@ alias vi=nvim
 # --- Propagate kb-cli source edits to the installed copy ---
 # The installed `kb` is a build-time copy; re-copy from source so edits take
 # effect without a full image rebuild.
-if [ -f /project/tooling/skills/install-kb-cli/kb-cli.py ]; then
-  cp /project/tooling/skills/install-kb-cli/kb-cli.py /home/tool/.local/bin/kb
+KB_CLI=""
+for candidate in \
+  "$SKILLS_ROOT/skills/install-kb-cli/kb-cli.py"; do
+  if [ -f "$candidate" ]; then
+    KB_CLI="$candidate"
+    break
+  fi
+done
+if [ -n "$KB_CLI" ]; then
+  cp "$KB_CLI" /home/tool/.local/bin/kb
   chmod +x /home/tool/.local/bin/kb
-  echo "Synced kb CLI from source"
+  echo "Installed kb CLI from $KB_CLI"
+elif [ ! -x /home/tool/.local/bin/kb ]; then
+  echo "No kb CLI: the install-kb-cli skill is not cloned and the image has none."
 fi
 
 # Execute the main command. With no command, drop into a shell.

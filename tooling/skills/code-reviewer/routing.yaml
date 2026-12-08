@@ -1,6 +1,0 @@
-tier: read-only
-intents:
-  - "review this pull request"
-  - "check this diff for bugs and security issues"
-  - "give me a severity ranked code review"
-  - "should this branch be merged"

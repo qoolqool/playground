@@ -1,13 +1,15 @@
 arm: B1 (name + description + intents)
-prompts: prompts.jsonl sha256=0dbf50cc4c86ee6ddaf87aa2c0647db3da5fe817f6473ca7adec1bfb623811dc
-catalog: 31 skills
+prompts: prompts.jsonl sha256=bf74c2cf768072bc95341e20c38adff3e772f97f9a812e99d07daa7f8a50b3eb
+catalog: 30 skills
 cases: 50 (40 single, 10 multi)
-manifests: 31/31 present; excluded=none; missing=none
+manifests: 30/30 present; excluded=none; missing=none
+manifest problems:
+  - docparse: has 8 intents, max is 5
 recall@5 (any expected): 50/50 = 1.000
-recall@5 (all expected): 48/50 = 0.960
+recall@5 (all expected): 49/50 = 0.980
 top-1:                   50/50 = 1.000
 MRR:                    1.000
   single: any 40/40 = 1.000, all 40/40 = 1.000
-  multi: any 10/10 = 1.000, all 8/10 = 0.800
+  multi: any 10/10 = 1.000, all 9/10 = 0.900
 
 misses: 0  safely empty=0  safely wrong=0  confidently wrong=0

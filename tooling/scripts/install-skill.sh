@@ -9,11 +9,11 @@ set -e
 #   ./tooling/scripts/install-skill.sh ./path/to/skill-dir
 #
 # A skill is any directory containing a SKILL.md file.
-# Installed to: tooling/skills/<skill-name>/
+# Installed to: agent-skills/skills/<skill-name>/ (the private clone)
 # Post-install: runs install.sh if present in the skill directory.
-# Survives image rebuild: tooling/ is volume-mounted from host.
+# Survives image rebuild: the checkout is volume-mounted from the host.
 
-SKILLS_DIR="/project/tooling/skills"
+SKILLS_DIR="${SKILLS_DIR:-/project/agent-skills/skills}"
 PI_SKILLS_DIR="/project/.pi/skills"
 
 print_usage() {
@@ -81,8 +81,15 @@ if [ -d "$TARGET_DIR" ]; then
     exit 0
 fi
 
-# --- Copy skill to tooling/skills/ ---
+# --- Copy the skill into the private clone ---
+# The clone is the only home for skill content; tooling/skills/ keeps just its
+# README. Without the clone there is nothing to install into.
 echo "  Installing to: $TARGET_DIR"
+if [ ! -d "$SKILLS_DIR" ]; then
+    echo "  ✗ No skills clone at $SKILLS_DIR"
+    echo "    Clone the private repo into agent-skills/ first (doc/skills-source.md)."
+    exit 1
+fi
 mkdir -p "$SKILLS_DIR"
 cp -r "$SKILL_DIR" "$TARGET_DIR"
 
@@ -102,5 +109,5 @@ echo "  Symlinked: .pi/skills/$SKILL_NAME → $TARGET_DIR"
 # --- Done ---
 echo ""
 echo "  ✓ Skill '$SKILL_NAME' installed successfully."
-echo "    Location: tooling/skills/$SKILL_NAME/"
+echo "    Location: $TARGET_DIR"
 echo "    Available at: /$SKILL_NAME in the next agent session."

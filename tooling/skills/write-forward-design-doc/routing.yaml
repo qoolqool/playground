@@ -1,6 +1,0 @@
-tier: write
-intents:
-  - "rewrite this as a forward looking design doc"
-  - "my design doc reads like a changelog"
-  - "write the design before we build it"
-  - "turn this as-built description into a design document"

@@ -322,16 +322,26 @@ def _make_key(title: str) -> str:
     return key[:100] or "untitled"
 
 
+def _target_version() -> str:
+    """Read the version this repo targets from factory/okf/version.txt."""
+    version_file = Path(__file__).resolve().parent.parent / "factory" / "okf" / "version.txt"
+    try:
+        return version_file.read_text(encoding="utf-8").strip() or "0.3"
+    except OSError:
+        return "0.3"
+
+
 def _generate_root_index(output_dir: Path) -> str:
     """Generate root index.md for the bundle."""
+    version = _target_version()
     lines = [
         "---",
-        "okf_version: \"0.1\"",
+        f'okf_version: "{version}"',
         "---",
         "",
         "# Knowledge Base",
         "",
-        "This is an Open Knowledge Format (OKF) v0.1 bundle.",
+        f"This is an Open Knowledge Format (OKF) v{version} bundle.",
         "",
     ]
 

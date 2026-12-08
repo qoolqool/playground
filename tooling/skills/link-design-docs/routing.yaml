@@ -1,6 +1,0 @@
-tier: write
-intents:
-  - "link these design documents together"
-  - "which design docs are missing"
-  - "build a coverage matrix for the design set"
-  - "make the design docs navigable with cross references"

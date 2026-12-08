@@ -88,11 +88,17 @@ RUN if [ -f /tmp/cloudflare-gateway.crt ]; then \
     fi
 
 # --- Core packages ----------------------------------------------------
+# Deliberately absent (see doc/image-size.md for the full budget):
+#   python3-pip   the venv below carries its own pip; python3-venv depends on
+#                 python3-pip-whl, so `python3 -m venv` still works (10 MB)
+#   htop, tree,
+#   xdg-utils     no tracked script, skill, or entrypoint calls them
+# git-man cannot go: `git` depends on the exact git-man version.
 RUN apt update && apt install --no-install-recommends -y \
     curl wget jq gnupg bash iputils-ping iproute2 \
-    netcat-openbsd procps htop tree git sudo \
-    python3 python3-pip python3-venv xdg-utils \
-    unzip zstd less zstd \
+    netcat-openbsd procps git sudo \
+    python3 python3-venv \
+    unzip zstd less \
     libstdc++6 libgcc-s1 && \
     rm -rf /var/lib/apt/lists/*
 
@@ -114,6 +120,13 @@ RUN set -eux; \
     docker --version
 
 # Install Node.js 24 (required by pi-coding-agent >=22.19.0)
+# The tarball cleanup below must stay in THIS RUN: deleting those paths from a
+# later layer only records a whiteout, the bytes still ship here.
+#   /usr/local/include        63 MB of C headers - only node-gyp reads them and
+#                             this image has no compiler (better-sqlite3 is
+#                             compiled in the builder stage above)
+#   corepack                  0.8 MB - nothing here uses a packageManager field
+#   man/doc/CHANGELOG/LICENSE ~0.7 MB - node and npm documentation
 RUN set -eux; \
     ARCH="$(uname -m)"; \
     case "$ARCH" in \
@@ -125,7 +138,16 @@ RUN set -eux; \
     curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.gz" \
       -o /tmp/node.tar.gz; \
     tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1; \
-    rm -rf /tmp/node.tar.gz; \
+    rm -rf /tmp/node.tar.gz \
+           /usr/local/include \
+           /usr/local/share/man \
+           /usr/local/share/doc \
+           /usr/local/CHANGELOG.md \
+           /usr/local/LICENSE \
+           /usr/local/README.md \
+           /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/corepack \
+           /usr/local/bin/corepack.*; \
     node --version; \
     npm --version; \
     npm install -g npm@latest && \
@@ -133,7 +155,10 @@ RUN set -eux; \
 
 
 # Global npm tools
-RUN npm install -g typescript pnpm pptxgenjs@^4.0.1 && npm cache clean --force
+# pptxgenjs is gone: PPTX export in the ppt-master skill runs through
+# python-pptx (scripts/svg_to_pptx/pptx_builder.py), and nothing in this repo
+# references pptxgenjs. Add it back only if a skill starts requiring it.
+RUN npm install -g typescript pnpm && npm cache clean --force
 
 
 # --- NEOVIM + STARSHIP ------------------------------------------------
@@ -166,10 +191,21 @@ RUN set -eux; \
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Now install everything inside the venv (no --break-system-packages needed)
+# Install into the venv (no --break-system-packages needed).
+# The list is the union of third-party modules actually imported by code that
+# runs INSIDE this container:
+#   requests              every skill script under agent-skills/skills
+#   httpx, pyyaml         ~/.local/bin/kb (Central KB CLI)
+#   atlassian-python-api  tooling/scripts/atlassian-cli.py (the atlassian skill)
+# Dropped here: mcp-atlassian + pipx (with rich/click, which only mcp-atlassian
+# needed). Nothing launches an mcp-atlassian MCP server - the skill drives
+# atlassian-cli.py - and no pipx environment exists at build or run time. That
+# subtree (fastmcp, mcp, trio, lxml, cryptography, redis, beartype, ...) was
+# 144 MB of the image. Re-add `mcp-atlassian` if an MCP atlassian server is
+# wanted; ~/.local/bin is already on PATH, so pipx is not needed for the
+# launchers this image uses.
 RUN pip install --no-cache-dir \
-        requests rich click mcp-atlassian pipx && \
-    pipx ensurepath
+        requests httpx pyyaml atlassian-python-api
 
 
 # --- USER -------------------------------------------------------------
@@ -208,7 +244,10 @@ RUN ARCH="$(uname -m)" && \
     sudo ln -s /usr/local/lib/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose
 
 # --- AI PLUGINS ------------------------------------------------
-COPY --chown=tool:tool skill-marketplace/ /home/tool/.local/share/skill-marketplace/
+# Skills are NOT baked into the image and are not fetched by it. A checkout with
+# access clones the private skills repo into agent-skills/, and
+# entrypoint-wrapper.sh installs them for pi at container start. Without that
+# clone the image builds and runs with no custom skills.
 
 # --- AI TOOLS ---------------------------------------------------------
 # 1. Setup variables (must be separate lines to reference each other)
@@ -246,8 +285,8 @@ RUN echo "cachebust: $CACHEBUST" && \
     pi --version && \
     echo "managed pi release: $(cat /home/tool/.pi/agent/install/current-version) at $(readlink -f "$(command -v pi)")"
 
-# Install local distill-rag-bridge from your copied local directory
-RUN pi install /home/tool/.local/share/skill-marketplace/plugins/distill-rag-bridge || true
+# The distill-rag-bridge plugin is not installed here. It arrives with the
+# private clone; entrypoint-wrapper.sh installs its skills into .pi/skills.
 
 # --- SKILLS FROM THE MARKETPLACE (skills.sh) ---------------------------
 # Third-party skills are pulled from their upstream repos at build time
@@ -265,13 +304,28 @@ RUN echo "cachebust: $CACHEBUST" && \
         --skill archify --agent pi --global --copy --yes && \
     npx -y "skills@${SKILLS_CLI_VERSION}" add juliusbrussee/caveman \
         --skill caveman --agent pi --global --copy --yes && \
+    rm -rf /home/tool/.npm/_npx /home/tool/.npm/_cacache && \
     ls -1 /home/tool/.pi/agent/skills
+# The npx cache (~7 MB of skills-pack manifests) is deleted in this RUN on
+# purpose: the cleanup at the end of the file only whiteouts it.
 
 # Install pi-hermes-memory (persistent memory + session search + secret scanning)
 # Version pinned: extension updates are an explicit rebuild operation (see
 # MIGRATION.md), so this package cannot float past the better-sqlite3 native
 # addon compiled above and re-introduce the addon.initialize() mismatch.
-RUN pi install npm:pi-hermes-memory@0.11.0 || true
+# Prune better-sqlite3 in the same RUN as the install. Its npm tarball carries
+# prebuilt addons for every platform (17 MB) plus the sqlite amalgamation
+# source (10 MB); at run time only lib/, package.json and
+# build/Release/better_sqlite3.node are used, and the node binary itself is
+# replaced by the builder-stage compile further down. Leaving `prebuilds/` in
+# would also shadow a broken addon instead of failing loudly.
+RUN pi install npm:pi-hermes-memory@0.11.0 || true; \
+    BS3=/home/tool/.pi/agent/npm/node_modules/better-sqlite3; \
+    if [ -d "$BS3" ]; then \
+      rm -rf "$BS3/prebuilds" "$BS3/deps" "$BS3/src"; \
+      du -sh "$BS3"; \
+    fi; \
+    rm -rf /home/tool/.npm/_cacache /home/tool/.npm/_npx
 
 # Install pi-web-search-lite (MIT) for the web_search / web_fetch tools. Kept in
 # the Dockerfile so it is pinned at build time and survives `bootstrap -f`.
@@ -326,23 +380,34 @@ COPY --chown=tool:tool config/agents.md /home/tool/.pi/agent/AGENTS.md
 COPY --chown=tool:tool scripts/atlassian-cli.py scripts/atlassian-cli.py
 
 # --- KNOWLEDGEBASE VECTOR SEARCH + CENTRAL KB CLI --------------------------------
-# Central KB CLI only. kb-cli.py is bundled inside the skill-marketplace
-# submodule. Embeddings: Central KB embed-server HTTP sidecar (bge-small,
-# 384-dim, port 9001).
-
-# Install kb CLI (Central Knowledge Base)
-COPY --chown=tool:tool skills/install-kb-cli/ /tmp/kb-skill/
-RUN mkdir -p /home/tool/.local/bin && \
-    cp /tmp/kb-skill/kb-cli.py /home/tool/.local/bin/kb && \
-    chmod +x /home/tool/.local/bin/kb && \
-    rm -rf /tmp/kb-skill
+# The kb CLI ships with the install-kb-cli skill, which lives in the private
+# clone, so the image never carries it. entrypoint-wrapper.sh installs it from
+# <repo>/agent-skills at container start when the clone is present.
+# Embeddings: Central KB embed-server HTTP sidecar (bge-small, 384-dim, port 9001).
+RUN mkdir -p /home/tool/.local/bin
 
 USER root
-# Cleanup: remove npm/pnpm caches, tmp artifacts, and build leftovers
+# Cleanup: remove npm/pnpm caches, tmp artifacts, and build leftovers.
+# This layer can only reclaim what THIS final RUN creates (see the guard below);
+# anything already written into an earlier layer is whiteouted, not freed.
 RUN rm -rf /tmp/* /home/tool/.npm /home/tool/.cache/node /home/tool/.cache/pip 2>/dev/null; \
     npm cache clean --force 2>/dev/null || true; \
     find /usr/local/lib/python3* -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true; \
     apt-get autoremove -y --purge && rm -rf /var/lib/apt/lists/*
+
+# --- Size guards ---------------------------------------------------------
+# Fail the build instead of silently shipping the bloat again. Each item here
+# was removed on purpose; see doc/image-size.md before deleting a guard.
+RUN set -eux; \
+    test ! -d /usr/local/include; \
+    test ! -d /usr/local/lib/node_modules/corepack; \
+    test ! -d /home/tool/.pi/agent/npm/node_modules/better-sqlite3/prebuilds; \
+    test ! -d /home/tool/.pi/agent/npm/node_modules/better-sqlite3/deps; \
+    if ls -d /opt/venv/lib/*/site-packages/mcp_atlassian >/dev/null 2>&1; then \
+      echo "mcp_atlassian is back in the venv: see doc/image-size.md"; exit 1; \
+    fi; \
+    test -f /home/tool/.pi/agent/npm/node_modules/better-sqlite3/build/Release/better_sqlite3.node; \
+    echo "size guards ok"
 
 USER tool
 
