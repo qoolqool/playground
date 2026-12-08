@@ -35,11 +35,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from router.manifest import RoutingManifest, read_manifest, validate_manifest  # noqa: E402
+from router.route import skill_dirs as router_skill_dirs  # noqa: E402
 
-SKILL_DIRS = [
-    Path("/project/tooling/skills"),
-    Path("/home/tool/.pi/agent/skills"),
-]
+# Same directories the live retriever uses. Importing them beats copying them:
+# this list drifted once (it pointed only at the old tracked copies under
+# tooling/skills) and every arm silently scored against the wrong catalog.
+SKILL_DIRS = router_skill_dirs()
 
 STOPWORDS = frozenset(
     """

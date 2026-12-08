@@ -1,10 +1,19 @@
 # Knowledge Pipeline
 
+> **Paths depend on the context.** A project mounted with
+> `bootstrap.sh --project <name>` owns `/workspace/knowledgebase/` and
+> `/workspace/.agent/agentdb.sqlite3`. The baseline keeps its own at `/project`.
+> Run `python3 tooling/scripts/kb_paths.py` to see which applies. Everything
+> below describes the layout; read `/project/knowledgebase` as "the current
+> context's bundle".
+
 Two complementary skills manage the knowledge lifecycle in the playground:
 **distill-and-index** (write) and **search-kb** (read).
 
-All knowledge is stored in the **Open Knowledge Format (OKF) v0.1** —
-markdown files with YAML frontmatter. See [OKF Migration](okf-migration.md)
+All knowledge is stored in the **Open Knowledge Format (OKF)** — markdown files
+with YAML frontmatter. The target version is the single line in
+`factory/okf/version.txt`; the bundle declares it in `knowledgebase/index.md` and
+`20_validate` fails on a mismatch. See [OKF Migration](okf-migration.md)
 for details on the format.
 
 ## Architecture

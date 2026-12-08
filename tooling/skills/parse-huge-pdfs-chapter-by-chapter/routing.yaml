@@ -1,6 +1,0 @@
-tier: write
-intents:
-  - "parse a thousand page PDF chapter by chapter"
-  - "convert a huge PDF to markdown without flooding context"
-  - "split this book into chapters and extract the text"
-  - "handle a PDF too large for one parse call"

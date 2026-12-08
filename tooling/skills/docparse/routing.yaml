@@ -1,6 +1,0 @@
-tier: read-only
-intents:
-  - "read this PDF and extract the text"
-  - "search inside a DOCX for a phrase"
-  - "look at page 3 of this scanned document"
-  - "pull the tables out of this spreadsheet"

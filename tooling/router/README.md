@@ -7,7 +7,7 @@ no index server.
 
 ## Manifest
 
-`tooling/skills/<skill>/routing.yaml` sits beside `SKILL.md`:
+`agent-skills/skills/<skill>/routing.yaml` sits beside `SKILL.md`:
 
 ```yaml
 tier: read-only        # read-only | write | destructive (used by tier filtering)
@@ -16,9 +16,9 @@ intents:
   - "check this diff for bugs and security issues"
 ```
 
-Four skills cannot carry a file beside `SKILL.md` because they live in a
-submodule (`search-kb`, `distill-and-index`) or are installed by the skills CLI
-at image build (`archify`, `caveman`). Their manifests live in
+Every skill in the private clone carries its own `routing.yaml`. Two skills
+cannot, because they are installed by the skills CLI at image build rather than
+cloned (`archify`, `caveman`). Their manifests live in
 `tooling/router/routing-overrides/<skill-name>.yaml`.
 
 ## Evaluation
@@ -30,6 +30,10 @@ python3 tooling/router/eval/eval_fts5.py --intents --deleak   # sensitivity chec
 ```
 
 `prompts.jsonl` is frozen; the script prints its SHA-256 on every run. See
+`eval/results-*.txt` for the recorded results and `MIGRATION.md` for the gate
+decision. The harness takes its skill directories from `route.py`, not from a
+copy of the list: when it had its own copy it silently scored the deleted
+tracked skills and every arm collapsed to 0.06 recall.
 `eval/results-*.txt` for the recorded results and `MIGRATION.md` for the gate
 decision.
 
@@ -56,6 +60,35 @@ never passes zero skills.
 # quick check of the retriever without pi
 echo "turn this into slides" | python3 tooling/router/route.py --k 8
 ```
+
+## Verify the wiring
+
+`tooling/router/verify.sh` checks the chain end to end and exits non-zero on a
+break: the retriever returns a usable shortlist; the catalog names match the
+skills pi actually loads; the copied hook is in sync with this directory and
+registered in `.pi/settings.json`; the per-turn log agrees with `config.json`.
+
+```bash
+tooling/router/verify.sh --measure   # + recorded prompt cost of the newest session
+tooling/router/verify.sh --eval      # + offline accuracy run
+```
+
+Check 2 is the one that catches silent breakage. A skill whose `SKILL.md` name
+disagrees with its directory name is routed under a name pi never passes, so it
+burns a shortlist slot and can never be selected. That is exactly what happened
+while the baseline kept a copy of `install-kb-cli` under the older name `kb`:
+the catalog held both, and only one of them existed as far as pi was concerned.
+The copies are gone and the labels now say `install-kb-cli`.
+
+Two things this script deliberately reports as warnings rather than failures:
+
+- `invoked` fires on very few turns (2 of 106 at the time of writing), because
+the agent reaches many `SKILL.md` files through `grep`/`bash` rather than the
+`read` tool. Hit rate is not measurable until that detection is widened.
+- In `shadow` mode the router does not touch the prompt at all, so it cannot
+change token use. Do not switch to `active` to save tokens: the skills section
+would change every turn, and Pi bills a changed section as a cache miss, which
+rebills the whole transcript prefix instead of the ~1.7k tokens saved.
 
 ## Measurement prerequisites
 

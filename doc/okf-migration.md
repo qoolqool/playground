@@ -1,5 +1,13 @@
 # OKF Migration Guide
 
+> Historical. This guide describes the original move from the proprietary format
+> to OKF v0.1. It is kept because the mappings still hold for legacy bundles. The
+> version this repo targets today is the single line in
+> `factory/okf/version.txt`, and the current spec lives at
+> <https://github.com/open-knowledge-format/open-knowledge-format> (guide:
+> <https://okf.md/>). The links in the body below point at the frozen v0.1
+> snapshot.
+
 This document describes the migration of the Central KB from its proprietary knowledge format to the **Open Knowledge Format (OKF) v0.1**.
 
 ## What is OKF?

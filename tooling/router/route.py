@@ -25,8 +25,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from manifest import read_manifest  # noqa: E402
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
 DEFAULT_SKILL_DIRS = [
-    Path("/project/tooling/skills"),
+    REPO_ROOT / "agent-skills" / "skills",   # private clone, gitignored
+    Path("/project/tooling/skills"),         # local drop-in, kept for compatibility
     Path.home() / ".pi" / "agent" / "skills",
 ]
 
@@ -132,8 +135,19 @@ def main() -> int:
 
     catalog = load_catalog()
     if not catalog:
-        print("route.py: no skills found", file=sys.stderr)
-        return 1
+        # Skills come from a private clone mounted at runtime. Absent skills are
+        # a supported state, so report an empty catalog and succeed: the hook
+        # then passes everything (active mode) or logs nothing to shortlist.
+        print(
+            "route.py: no skills found (private skills clone not cloned into agent-skills/?)",
+            file=sys.stderr,
+        )
+        json.dump(
+            {"query": query, "shortlist": [], "k": args.k, "catalog_size": 0},
+            sys.stdout,
+        )
+        sys.stdout.write("\n")
+        return 0
 
     shortlist = retrieve(catalog, query, args.k)
     json.dump(

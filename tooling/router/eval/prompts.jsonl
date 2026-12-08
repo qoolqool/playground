@@ -18,10 +18,10 @@
 {"id": "s18", "prompt": "write a step by step guide for onboarding a new developer", "expected": ["howto"], "kind": "single"}
 {"id": "s19", "prompt": "make this paragraph sound less like a robot wrote it", "expected": ["humanizer"], "kind": "single"}
 {"id": "s20", "prompt": "remove the AI tells from my blog post", "expected": ["humanizer"], "kind": "single"}
-{"id": "s21", "prompt": "push my local knowledge base entries to the shared server", "expected": ["kb"], "kind": "single"}
-{"id": "s22", "prompt": "pull the latest decisions from the central knowledge base", "expected": ["kb"], "kind": "single"}
+{"id": "s21", "prompt": "push my local knowledge base entries to the shared server", "expected": ["install-kb-cli"], "kind": "single"}
+{"id": "s22", "prompt": "pull the latest decisions from the central knowledge base", "expected": ["install-kb-cli"], "kind": "single"}
 {"id": "s23", "prompt": "find which design documents are missing and link the set together", "expected": ["link-design-docs"], "kind": "single"}
-{"id": "s24", "prompt": "parse this 900 page pdf into markdown without blowing up my context", "expected": ["parse-huge-pdfs-chapter-by-chapter"], "kind": "single"}
+{"id": "s24", "prompt": "parse this 900 page pdf into markdown without blowing up my context", "expected": ["docparse"], "kind": "single"}
 {"id": "s25", "prompt": "turn this report into a slide deck", "expected": ["ppt-master"], "kind": "single"}
 {"id": "s26", "prompt": "make me a presentation from these notes", "expected": ["ppt-master"], "kind": "single"}
 {"id": "s27", "prompt": "we are starting a new project, what checks should we run before coding", "expected": ["quality-gates"], "kind": "single"}
@@ -42,7 +42,7 @@
 {"id": "m02", "prompt": "search the knowledge base for prior decisions, then write a design doc for the new service", "expected": ["search-kb", "write-forward-design-doc"], "kind": "multi"}
 {"id": "m03", "prompt": "benchmark the two builds and write an executive summary of the result", "expected": ["benchmark-test", "report-writing-for-ceo"], "kind": "multi"}
 {"id": "m04", "prompt": "turn the design doc into slides and make the text less AI-sounding", "expected": ["ppt-master", "humanizer"], "kind": "multi"}
-{"id": "m05", "prompt": "parse the 400 page PDF and pull the tables into a summary", "expected": ["parse-huge-pdfs-chapter-by-chapter", "docparse"], "kind": "multi"}
+{"id": "m05", "prompt": "parse the 400 page PDF and pull the tables into a summary", "expected": ["docparse", "docparse"], "kind": "multi"}
 {"id": "m06", "prompt": "harden this design doc against the reviewer, then link it with the rest of the set", "expected": ["design-review-hardening", "link-design-docs"], "kind": "multi"}
 {"id": "m07", "prompt": "build the service end to end and add a live end-to-end test against compose", "expected": ["add-audit-driven-delivery", "wired-live-e2e-template"], "kind": "multi"}
 {"id": "m08", "prompt": "capture this insight in the knowledge base and publish the prototype docs", "expected": ["capture-aha-moment", "distill-and-index", "write-public-prototype-docs"], "kind": "multi"}

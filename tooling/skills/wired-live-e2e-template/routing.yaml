@@ -1,6 +1,0 @@
-tier: write
-intents:
-  - "add an end to end test against real Docker containers"
-  - "write a live E2E test with no mocks"
-  - "build a step by step integration test for a compose stack"
-  - "verify the services talk to each other for real"

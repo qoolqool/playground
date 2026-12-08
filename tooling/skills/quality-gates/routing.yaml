@@ -1,6 +1,0 @@
-tier: write
-intents:
-  - "what should we check before starting this project"
-  - "set up quality gates for a new codebase"
-  - "do we have a spec and PRD before building"
-  - "classify this request and run the entry checks"

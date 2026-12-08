@@ -1,6 +1,0 @@
-tier: write
-intents:
-  - "write an executive report"
-  - "draft an incident report for leadership"
-  - "summarize the POC outcome for the CEO"
-  - "write a board update with clear recommendations"

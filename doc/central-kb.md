@@ -4,7 +4,8 @@ The [central-kb](https://github.com/qoolqool/central-kb) server provides
 cross-project knowledge sharing, simhash dedup, drift detection, and a
 shared embedding sidecar.
 
-All knowledge is stored in the **Open Knowledge Format (OKF) v0.1** —
+All knowledge is stored in the **Open Knowledge Format (OKF)** — see
+`factory/okf/version.txt` for the target version —
 markdown files with YAML frontmatter. See [OKF Migration](okf-migration.md)
 for details.
 

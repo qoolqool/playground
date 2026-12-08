@@ -71,9 +71,33 @@ tarball/
 /scripts
 
 # Entrypoint-generated scripts (symlinks from .pi/skills/)
-tooling/scripts/load-kb-to-memory.py
+
+# =============================================================================
+# Skills (private; never committed here)
+# =============================================================================
+# The public repo carries only a README as a drop-in point. Skill content comes
+# from a private clone mounted at /skills; see doc/skills-source.md.
+tooling/skills/*
+!tooling/skills/README.md
+tooling/skill-marketplace/
+
+# Extracted private skill corpus. Lives in its own private repo; the working copy
+# here must never be committed to this public checkout.
+agent-skills/
 projects.yml
 tooling/skills/distill-and-index
 
 # Dev scratch workspace (gitkeep-less, see AGENTS.md)
 dev/
+
+# =============================================================================
+# ICM runtime state (product, not source; see sequences/CONTEXT.md)
+# =============================================================================
+# Stage outputs and verdicts are produced per run and never committed.
+sequences/*/*/output/*
+!sequences/*/*/output/.gitkeep
+sequences/*/*/check.md
+# One-off ICM restructuring artefacts
+.icm-audit.md
+.icm-report.md
+tmp/

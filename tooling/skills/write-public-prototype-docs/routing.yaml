@@ -1,6 +1,0 @@
-tier: write
-intents:
-  - "write public documentation for the prototype"
-  - "document this for readers who cannot see the source"
-  - "anonymize and publish the prototype docs"
-  - "write the module guides and site structure"

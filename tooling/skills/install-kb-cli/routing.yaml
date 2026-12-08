@@ -1,6 +1,0 @@
-tier: write
-intents:
-  - "submit these entries to the central knowledge base"
-  - "pull shared knowledge from the KB server"
-  - "manage the kb CLI and its entries"
-  - "push local notes to the team knowledge base"
